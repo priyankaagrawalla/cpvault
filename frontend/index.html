@@ -368,19 +368,6 @@ textarea.form-input{resize:vertical;min-height:75px;line-height:1.6}
       <div class="form-group"><label class="form-label">Password</label><input class="form-input" id="auth-password" type="password" placeholder="••••••••"></div>
       <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="submitLogin()">Sign In</button>
       <div class="auth-switch">No account? <button type="button" onclick="showRegister()">Register</button></div>
-      <div class="auth-switch" style="margin-top:6px"><button type="button" onclick="showForgotPassword()">Forgot password?</button></div>
-    </div>
-    <div id="auth-form-forgot" class="hidden">
-      <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="forgot-email" type="email" placeholder="you@example.com"></div>
-      <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="submitForgotPassword()">Send reset link</button>
-      <div class="auth-switch"><button type="button" onclick="showLogin()">Back to sign in</button></div>
-      <div id="forgot-dev-hint" class="hidden" style="margin-top:12px;font-size:11px;color:var(--amber);word-break:break-all"></div>
-    </div>
-    <div id="auth-form-reset" class="hidden">
-      <div class="form-group"><label class="form-label">New password</label><input class="form-input" id="reset-password" type="password" placeholder="min 8 characters"></div>
-      <div class="form-group"><label class="form-label">Confirm password</label><input class="form-input" id="reset-password2" type="password" placeholder="repeat password"></div>
-      <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="submitResetPassword()">Set new password</button>
-      <div class="auth-switch"><button type="button" onclick="showLogin()">Back to sign in</button></div>
     </div>
     <div id="auth-form-register" class="hidden">
       <div class="form-group"><label class="form-label">Username</label><input class="form-input" id="reg-username" placeholder="coder123"></div>

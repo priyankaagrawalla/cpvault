@@ -60,10 +60,6 @@ export const api = {
   contestAnalytics: () => request('/contests/analytics'),
   sendContestReminders: () =>
     request('/notifications/contest-reminders', { method: 'POST' }),
-  forgotPassword: (email) =>
-    request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
-  resetPassword: (token, password) =>
-    request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }),
   // Third-party platform data, fetched server-side (avoids CORS and dead public proxies)
   upcomingContests: () => request('/external/contests'),
   leetcodeSolved: (handle) => request(`/external/leetcode/${encodeURIComponent(handle)}/solved`),

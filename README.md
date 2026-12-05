@@ -35,7 +35,7 @@ A full-stack platform for tracking competitive programming progress across **Cod
 
 **Accounts and admin**
 - Register / login with **JWT**, passwords hashed with **bcrypt**. See [Security](#security).
-- Password reset by email (Brevo or Resend HTTPS API, or SMTP), and an opt-in email digest of upcoming contests.
+- Opt-in email digest of upcoming contests (Brevo or Resend HTTPS API, or SMTP).
 - Expired sessions return the user to the sign-in screen automatically.
 - **Role-based admin**: admins can list users, view per-user stats and promote or demote users.
 - Import of the legacy single-file `localStorage` version (`cpvault_v4`).
@@ -56,7 +56,7 @@ backend/   Express 5 REST API
                       upsolve, handles, profile, admin, notifications, external
   src/services/       userData (bulk state save/load), contestAnalytics,
                       externalPlatforms (CF / AtCoder / CodeChef / LeetCode),
-                      passwordReset, email
+                      email
   src/db/             schema.sql + idempotent migrations (applied on every start)
   test/               end-to-end API tests (node:test)
 ```
@@ -132,20 +132,15 @@ GitHub Actions runs the same suite on every push (`.github/workflows/ci.yml`).
 - **Vercel:** root directory `frontend`, env `VITE_API_URL=https://<your-api>.onrender.com/api`. `vercel.json` already rewrites routes for the SPA.
 - **Render:** set `SERVE_FRONTEND=false` and `CORS_ORIGIN=https://<your-app>.vercel.app`.
 
-### Email (password reset and contest digests)
+### Email (optional: contest digests)
 
-Render's free tier **blocks outbound SMTP** (ports 25/465/587), so Gmail SMTP won't work there. Use an email API, which works over HTTPS:
+Email is only used for the opt-in digest of upcoming contests. Render's free tier **blocks outbound SMTP**, so use an HTTPS email API:
 
-1. Create a free [Brevo](https://www.brevo.com) account (300 emails/day). Under **Senders, Domains & Dedicated IPs → Senders**, add and verify the address you'll send from (for example your Gmail). No domain is needed.
-2. Under **SMTP & API → API Keys**, create an API key.
-3. On Render, set:
-   - `BREVO_API_KEY`: the key
-   - `EMAIL_FROM`: `CP Vault <the-verified-address@gmail.com>`
-   - `FRONTEND_URL`: the site users open, for example `https://your-app.vercel.app`. Reset links point here.
+1. Create a free [Brevo](https://www.brevo.com) account and verify a sender address under **Senders, Domains & Dedicated IPs → Senders** (no domain needed).
+2. Create an API key under **SMTP & API → API Keys**.
+3. On Render, set `BREVO_API_KEY`, `EMAIL_FROM` (e.g. `CP Vault <you@gmail.com>`) and `FRONTEND_URL` (the site users open, used for the link in the email).
 
-[Resend](https://resend.com) also works (`RESEND_API_KEY`), but it needs a verified domain before it can email anyone other than you. SMTP settings are still supported on hosts that allow them.
-
-If email isn't configured in production, "Forgot password" says so instead of pretending a link was sent. In local development the reset link is shown on screen.
+[Resend](https://resend.com) also works (`RESEND_API_KEY`). SMTP settings are still supported on hosts that allow them.
 
 ### Keeping the free Render service awake
 
@@ -184,8 +179,6 @@ All routes are under `/api`. Every route except auth and health needs `Authoriza
 | POST | `/auth/login` | Login → JWT |
 | POST | `/auth/logout` | Logout (client discards token) |
 | GET | `/auth/me` | Current user |
-| POST | `/auth/forgot-password` | Email a reset link |
-| POST | `/auth/reset-password` | Set a new password with a reset token |
 | GET / PUT | `/data` | Load / save full app state (transactional, bulk) |
 | POST | `/data/import-local` | Import legacy `cpvault_v4` JSON |
 | GET / PUT | `/profile` | Display name |
@@ -215,7 +208,7 @@ All routes are under `/api`. Every route except auth and health needs `Authoriza
 
 ### Database
 
-Main tables: `users`, `profiles`, `platform_handles`, `user_settings`, `problems`, `notes`, `revision_sessions`, `revision_items`, `revision_history`, `user_contests`, `contest_history`, `contest_performances`, `upsolve_problems`, `password_reset_tokens`. Every user-owned table references `users(id) ON DELETE CASCADE`. See [`backend/src/db/schema.sql`](backend/src/db/schema.sql) and [`backend/src/db/migrations/`](backend/src/db/migrations/).
+Main tables: `users`, `profiles`, `platform_handles`, `user_settings`, `problems`, `notes`, `revision_sessions`, `revision_items`, `revision_history`, `user_contests`, `contest_history`, `contest_performances`, `upsolve_problems`. Every user-owned table references `users(id) ON DELETE CASCADE`. See [`backend/src/db/schema.sql`](backend/src/db/schema.sql) and [`backend/src/db/migrations/`](backend/src/db/migrations/).
 
 ---
 
@@ -223,8 +216,7 @@ Main tables: `users`, `profiles`, `platform_handles`, `user_settings`, `problems
 
 - Passwords are hashed with **bcrypt** (12 rounds). Signup checks email format, username format and password length (8–72 characters; bcrypt ignores anything past 72 bytes).
 - **JWT** bearer tokens with a configurable lifetime. The server will not start in production without `JWT_SECRET`.
-- Login, register and password-reset endpoints are **rate-limited** per IP.
-- Password-reset tokens are random 256-bit values. Only their SHA-256 hash is stored, and they expire after 1 hour. The forgot-password response is the same whether or not the email exists.
+- Login and register endpoints are **rate-limited** per IP.
 - All queries are **parameterized**. Every user-owned row is scoped by `user_id`.
 - **XSS protection:** markdown notes are rendered with `marked` and sanitized with **DOMPurify**. User text is HTML-escaped. Links only allow `http(s)` URLs and open with `rel="noopener"`.
 - Front-end libraries (marked, DOMPurify, Tabler icons) are bundled from npm with locked versions, not loaded from `@latest` CDN URLs. `npm audit` reports no known vulnerabilities.

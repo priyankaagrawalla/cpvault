@@ -26,20 +26,26 @@ const email = await import('../src/services/email.js');
 
 test('not configured: nothing is sent', async () => {
   assert.equal(email.isEmailConfigured(), false);
-  assert.equal(await email.sendPasswordResetEmail('a@b.dev', 'https://x/?reset=1'), false);
+  assert.equal(await email.sendContestEmail('a@b.dev', []), false);
   assert.equal(calls.length, 0);
 });
 
-test('Brevo: sends reset link over HTTPS with parsed sender', async () => {
+test('Brevo: sends the digest over HTTPS with parsed sender', async () => {
   process.env.BREVO_API_KEY = 'k';
   process.env.EMAIL_FROM = 'CP Vault <me@example.com>';
   assert.equal(email.emailProvider(), 'brevo');
-  assert.equal(await email.sendPasswordResetEmail('user@example.com', 'https://app.dev/?reset=abc'), true);
+  const ok = await email.sendContestEmail(
+    'user@example.com',
+    [{ name: 'ABC 500', platform: 'AtCoder', date: '2026-12-12T12:00:00Z', duration: 100, url: 'https://atcoder.jp/contests/abc500' }],
+    { appUrl: 'https://app.dev' }
+  );
+  assert.equal(ok, true);
   assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email');
   assert.equal(calls[0].opts.headers['api-key'], 'k');
   assert.deepEqual(calls[0].body.sender, { name: 'CP Vault', email: 'me@example.com' });
   assert.equal(calls[0].body.to[0].email, 'user@example.com');
-  assert.match(calls[0].body.htmlContent, /https:\/\/app\.dev\/\?reset=abc/);
+  assert.match(calls[0].body.htmlContent, /ABC 500/);
+  assert.match(calls[0].body.htmlContent, /https:\/\/app\.dev/);
 });
 
 test('Resend: used when only RESEND_API_KEY is set', async () => {
@@ -57,5 +63,5 @@ test('provider errors are surfaced', async () => {
   process.env.BREVO_API_KEY = 'bad';
   process.env.EMAIL_FROM = 'me@example.com';
   globalThis.fetch = async () => new Response('{"message":"unauthorized"}', { status: 401 });
-  await assert.rejects(email.sendPasswordResetEmail('u@example.com', 'https://x'), /Brevo 401/);
+  await assert.rejects(email.sendContestEmail('u@example.com', []), /Brevo 401/);
 });

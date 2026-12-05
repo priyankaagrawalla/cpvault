@@ -35,7 +35,7 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 // Slow down brute-force attempts on credential endpoints.
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
-app.use(['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password'], authLimiter);
+app.use(['/api/auth/login', '/api/auth/register'], authLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/data', dataRoutes);

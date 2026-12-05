@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { pool } from '../db/pool.js';
-import { sendContestEmail, isEmailConfigured } from '../services/email.js';
+import { sendContestEmail, isEmailConfigured, frontendBaseUrl } from '../services/email.js';
 import { getUpcomingContests } from '../services/externalPlatforms.js';
-import { frontendBaseUrl } from '../services/passwordReset.js';
 
 const router = Router();
 const DIGEST_DAYS = 3;

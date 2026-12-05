@@ -176,16 +176,6 @@ test('admin routes are role-protected', { skip }, async () => {
   assert.equal((await call('PATCH', `/admin/users/${me.id}/role`, { token, body: { role: 'user' } })).status, 400);
 });
 
-test('password reset flow (dev mode returns the token)', { skip }, async () => {
-  let r = await call('POST', '/auth/forgot-password', { body: { email: user.email } });
-  assert.equal(r.status, 200);
-  assert.ok(r.body.devToken);
-  r = await call('POST', '/auth/reset-password', { body: { token: r.body.devToken, password: 'new-password-9' } });
-  assert.equal(r.status, 200);
-  r = await call('POST', '/auth/login', { body: { email: user.email, password: 'new-password-9' } });
-  assert.equal(r.status, 200);
-});
-
 test('malformed JSON and unknown routes', { skip }, async () => {
   const res = await fetch(`${BASE}/auth/login`, {
     method: 'POST',
@@ -194,4 +184,5 @@ test('malformed JSON and unknown routes', { skip }, async () => {
   });
   assert.equal(res.status, 400);
   assert.equal((await call('GET', '/nope')).status, 404);
+  assert.equal((await call('POST', '/auth/forgot-password', { body: { email: user.email } })).status, 404, 'password reset was removed');
 });
