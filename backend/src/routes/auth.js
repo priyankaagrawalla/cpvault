@@ -88,11 +88,12 @@ router.post('/forgot-password', async (req, res) => {
     }
     const result = await requestPasswordReset(email);
     res.json({
-      message: 'If an account exists for that email, a reset link has been sent.',
+      message: 'If an account exists for that email, a reset link is on its way. Check your inbox and spam folder.',
       devToken: result.devToken || undefined,
       resetUrl: result.resetUrl || undefined,
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'Could not process reset request' });
   }

@@ -35,7 +35,7 @@ A full-stack platform for tracking competitive programming progress across **Cod
 
 **Accounts and admin**
 - Register / login with **JWT**, passwords hashed with **bcrypt**. See [Security](#security).
-- Password reset by email.
+- Password reset by email (Brevo or Resend HTTPS API, or SMTP), and an opt-in email digest of upcoming contests.
 - Expired sessions return the user to the sign-in screen automatically.
 - **Role-based admin**: admins can list users, view per-user stats and promote or demote users.
 - Import of the legacy single-file `localStorage` version (`cpvault_v4`).
@@ -126,12 +126,35 @@ GitHub Actions runs the same suite on every push (`.github/workflows/ci.yml`).
 4. Deploy. The schema and migrations are applied automatically on every start.
 
 > Render's own free Postgres is deleted after 30 days, so this setup uses Neon instead.
-> Free Render services sleep when idle. A monitor such as UptimeRobot pinging `/api/health` keeps the service awake.
 
 ### Option B: frontend on Vercel, API on Render
 
 - **Vercel:** root directory `frontend`, env `VITE_API_URL=https://<your-api>.onrender.com/api`. `vercel.json` already rewrites routes for the SPA.
 - **Render:** set `SERVE_FRONTEND=false` and `CORS_ORIGIN=https://<your-app>.vercel.app`.
+
+### Email (password reset and contest digests)
+
+Render's free tier **blocks outbound SMTP** (ports 25/465/587), so Gmail SMTP won't work there. Use an email API, which works over HTTPS:
+
+1. Create a free [Brevo](https://www.brevo.com) account (300 emails/day). Under **Senders, Domains & Dedicated IPs → Senders**, add and verify the address you'll send from (for example your Gmail). No domain is needed.
+2. Under **SMTP & API → API Keys**, create an API key.
+3. On Render, set:
+   - `BREVO_API_KEY`: the key
+   - `EMAIL_FROM`: `CP Vault <the-verified-address@gmail.com>`
+   - `FRONTEND_URL`: the site users open, for example `https://your-app.vercel.app`. Reset links point here.
+
+[Resend](https://resend.com) also works (`RESEND_API_KEY`), but it needs a verified domain before it can email anyone other than you. SMTP settings are still supported on hosts that allow them.
+
+If email isn't configured in production, "Forgot password" says so instead of pretending a link was sent. In local development the reset link is shown on screen.
+
+### Keeping the free Render service awake
+
+Free Render services sleep after 15 minutes without traffic, and the next visit waits 30–60 s while the service boots. The app shows a "waking up the server" message during that wait. To avoid it:
+
+- **UptimeRobot:** create an **HTTP(s)** monitor for `https://<your-api>.onrender.com/api/health` with a **5-minute** interval. Point it at the **Render** URL, not the Vercel one: Vercel never sleeps, so pinging it doesn't wake Render.
+- **Backup with GitHub Actions:** `.github/workflows/keep-alive.yml` pings the same URL every 10 minutes. To enable it, add a repository variable `RENDER_URL` = `https://<your-api>.onrender.com` (**Settings → Secrets and variables → Actions → Variables**).
+
+One always-on free service uses about 744 of Render's 750 free hours a month, so keeping one service awake fits within the free tier.
 
 ### Environment variables
 
@@ -143,8 +166,10 @@ GitHub Actions runs the same suite on every push (`.github/workflows/ci.yml`).
 | `PORT` | no | Default `3001` |
 | `CORS_ORIGIN` | split deploy | Allowed frontend origin(s), comma-separated |
 | `SERVE_FRONTEND` | no | Set to `false` to disable serving `frontend/dist` |
-| `FRONTEND_URL` | for email | Base URL used in password-reset links |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Email for password resets and contest digests. Without SMTP, reset links are returned in the API response in development |
+| `FRONTEND_URL` | for email | Base URL used in email links (falls back to `CORS_ORIGIN`, then Render's own URL) |
+| `BREVO_API_KEY` or `RESEND_API_KEY` | for email | HTTPS email provider (works on Render free) |
+| `EMAIL_FROM` | for email | Sender, e.g. `CP Vault <you@gmail.com>`. Must be verified with the provider |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | no | SMTP alternative (blocked on Render's free tier) |
 | `NOTIFY_CRON_SECRET` | no | Enables `POST /api/notifications/cron/contest-reminders` (header `x-cron-secret`) |
 
 ---
@@ -181,7 +206,7 @@ All routes are under `/api`. Every route except auth and health needs `Authoriza
 | GET | `/external/leetcode/:handle/solved` | Recent LeetCode ACs with difficulty + tags |
 | GET | `/external/leetcode/:handle/profile` | LeetCode contest rating and solve counts |
 | GET | `/external/atcoder/:handle/solved` | All AtCoder ACs with estimated difficulty |
-| POST | `/notifications/contest-reminders` | Email yourself a contest digest |
+| POST | `/notifications/contest-reminders` | Email yourself a digest of contests in the next 3 days |
 | POST | `/notifications/cron/contest-reminders` | Cron: digest to all opted-in users |
 | GET | `/admin/users` | Admin: list users with stats |
 | GET | `/admin/users/:id` | Admin: user detail |

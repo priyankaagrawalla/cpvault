@@ -23,4 +23,8 @@ services:
       - key: JWT_EXPIRES_IN
         value: 7d
       - key: FRONTEND_URL
-        sync: false # e.g. https://cpvault.onrender.com (used in password-reset links)
+        sync: false # site users open, e.g. https://cpvault.vercel.app (used in email links)
+      - key: BREVO_API_KEY
+        sync: false # email provider; Render free blocks SMTP (see README "Email")
+      - key: EMAIL_FROM
+        sync: false # e.g. CP Vault <verified-sender@gmail.com>

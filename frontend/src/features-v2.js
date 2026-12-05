@@ -672,8 +672,7 @@ function openSettingsModal(ctx) {
     <div class="section-head" style="margin-top:14px">Custom tags (comma-separated)</div>
     <input class="form-input" id="set-custom-tags" value="${(state.prefs.customTags || []).join(', ')}">
     <div class="section-head" style="margin-top:14px">Email reminders</div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="set-email-en" ${state.prefs.emailEnabled ? 'checked' : ''}> Enable email (requires SMTP on server)</label>
-    <input class="form-input" id="set-email" placeholder="Email override (optional)" value="${state.prefs.emailAddress || ''}" style="margin-top:8px">
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="set-email-en" ${state.prefs.emailEnabled ? 'checked' : ''}> Email me a digest of upcoming contests (sent to my account email)</label>
     <button type="button" class="btn btn-ghost btn-sm" id="set-test-email" style="margin-top:8px">Send test email</button>
     <button type="button" class="btn btn-ghost btn-sm" id="set-refresh-ratings" style="margin-top:8px">Refresh rating history</button>
     <div class="section-head" style="margin-top:14px">Appearance</div>
@@ -697,7 +696,6 @@ function openSettingsModal(ctx) {
     state.prefs.sync.intervalHours = parseInt(document.getElementById('set-sync-h').value, 10) || 24;
     state.prefs.customTags = (document.getElementById('set-custom-tags').value || '').split(',').map((t) => t.trim()).filter(Boolean);
     state.prefs.emailEnabled = document.getElementById('set-email-en').checked;
-    state.prefs.emailAddress = document.getElementById('set-email').value.trim();
     const theme = document.getElementById('set-theme')?.value || 'dark';
     state.prefs.theme = theme;
     if (typeof window.applyTheme === 'function') window.applyTheme(theme, false);

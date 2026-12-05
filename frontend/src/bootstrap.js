@@ -14,9 +14,11 @@ window.getAuthUser = getStoredUser;
 
 let pendingResetToken = null;
 
-function showAuthError(msg) {
+function showAuthError(msg, kind = 'error') {
   const el = document.getElementById('auth-error');
-  if (el) el.textContent = msg || '';
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.color = kind === 'ok' ? 'var(--green)' : '';
 }
 
 function hideAllAuthForms() {
@@ -91,13 +93,22 @@ window.submitForgotPassword = async function () {
     hint.classList.add('hidden');
     hint.textContent = '';
   }
+  const btn = document.querySelector('#auth-form-forgot .btn-primary');
   try {
     const email = document.getElementById('forgot-email').value.trim();
+    if (!email) {
+      showAuthError('Enter the email you signed up with.');
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+    }
     const data = await api.forgotPassword(email);
-    showAuthError(data.message || 'Check your email for a reset link.');
+    showAuthError(data.message || 'Check your email for a reset link.', 'ok');
     if (data.resetUrl && hint) {
       hint.classList.remove('hidden');
-      hint.textContent = 'Dev mode (no SMTP): ';
+      hint.textContent = 'Dev mode (email not configured): ';
       const a = document.createElement('a');
       a.href = data.resetUrl;
       a.textContent = 'Open reset link';
@@ -108,6 +119,11 @@ window.submitForgotPassword = async function () {
     }
   } catch (e) {
     showAuthError(e.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Send reset link';
+    }
   }
 };
 
@@ -222,22 +238,46 @@ window.enterApp = async function (user) {
   }
 };
 
+/**
+ * Free hosting (Render) puts the API to sleep when idle; the first request can take
+ * 30-60s while it boots. Tell the user what's happening and keep retrying.
+ */
 async function checkBackendStatus() {
   const el = document.getElementById('auth-backend-status');
-  if (!el) return;
+  const base = import.meta.env.VITE_API_URL || '/api';
+  const setStatus = (color, html, border) => {
+    if (!el) return;
+    el.innerHTML = `<span style="color:var(--${color})">●</span> ${html}`;
+    el.style.borderColor = border;
+  };
+  const started = Date.now();
+  const slowTimer = setTimeout(() => {
+    setStatus('amber', 'Waking up the server… free hosting sleeps when idle, this can take up to a minute.', 'rgba(245,166,35,0.3)');
+  }, 2500);
+
   try {
-    const res = await fetch(`${import.meta.env.VITE_API_URL || '/api'}/health`);
-    if (res.ok) {
-      el.innerHTML = '<span style="color:var(--green)">●</span> Server connected — register or sign in below';
-      el.style.borderColor = 'rgba(29,201,160,0.3)';
-      return true;
+    while (Date.now() - started < 90000) {
+      try {
+        const res = await fetch(`${base}/health`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+        if (res.ok) {
+          setStatus('green', 'Server connected — register or sign in below', 'rgba(29,201,160,0.3)');
+          return true;
+        }
+      } catch {
+        /* still booting or offline: retry */
+      }
+      await new Promise((r) => setTimeout(r, 3000));
     }
-    throw new Error('not ok');
-  } catch {
-    el.innerHTML =
-      '<span style="color:var(--red)">●</span> Server not running. Open Terminal and run:<br><code style="font-size:10px;display:block;margin-top:6px;color:var(--amber)">cd backend && npm run dev</code><span style="display:block;margin-top:4px">Also need PostgreSQL — see README.md</span>';
-    el.style.borderColor = 'rgba(240,84,112,0.3)';
+    setStatus(
+      'red',
+      import.meta.env.DEV
+        ? 'Server not running. Start it with:<br><code style="font-size:10px;display:block;margin-top:6px;color:var(--amber)">npm run dev:api</code><span style="display:block;margin-top:4px">PostgreSQL is needed too — see README.md</span>'
+        : 'Server is not responding. Please try again in a minute.',
+      'rgba(240,84,112,0.3)'
+    );
     return false;
+  } finally {
+    clearTimeout(slowTimer);
   }
 }
 
