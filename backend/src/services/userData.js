@@ -7,16 +7,68 @@ import {
 } from '../utils/serialize.js';
 import { rowToPerformance } from './contestAnalytics.js';
 
-export async function ensureUserRows(userId) {
-  await pool.query(
+const HANDLE_COLUMNS = {
+  codeforces: 'codeforces_handle',
+  leetcode: 'leetcode_handle',
+  atcoder: 'atcoder_handle',
+  cses: 'cses_handle',
+  codechef: 'codechef_handle',
+  hackerrank: 'hackerrank_handle',
+};
+
+/** Update only the handles present in `handles`, so a client that knows about 3 platforms never wipes the other 3. */
+export async function updateHandles(db, userId, handles = {}) {
+  const sets = [];
+  const values = [userId];
+  for (const [key, col] of Object.entries(HANDLE_COLUMNS)) {
+    if (handles[key] === undefined) continue;
+    values.push(String(handles[key] ?? '').trim() || null);
+    sets.push(`${col} = $${values.length}`);
+  }
+  if (!sets.length) return;
+  await db.query(
+    `UPDATE platform_handles SET ${sets.join(', ')}, updated_at = NOW() WHERE user_id = $1`,
+    values
+  );
+}
+
+export function handlesFromRow(h) {
+  const out = {};
+  for (const [key, col] of Object.entries(HANDLE_COLUMNS)) out[key] = h?.[col] || '';
+  return out;
+}
+
+const toDate = (v, fallback = new Date()) => {
+  if (!v) return fallback;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? fallback : d;
+};
+
+/**
+ * Insert many rows in one round trip: rows are sent as a JSON array and expanded
+ * with jsonb_to_recordset. Saving 1,000 problems is one query instead of 1,000.
+ */
+async function bulkInsert(db, table, columns, rows) {
+  if (!rows.length) return;
+  const colList = columns.map(([name]) => name).join(', ');
+  const recordDef = columns.map(([name, type]) => `${name} ${type}`).join(', ');
+  await db.query(
+    `INSERT INTO ${table} (${colList})
+     SELECT ${colList} FROM jsonb_to_recordset($1::jsonb) AS x(${recordDef})`,
+    [JSON.stringify(rows)]
+  );
+}
+
+export async function ensureUserRows(userId, db = pool) {
+  await db.query(
     `INSERT INTO profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
     [userId]
   );
-  await pool.query(
+  await db.query(
     `INSERT INTO platform_handles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
     [userId]
   );
-  await pool.query(
+  await db.query(
     `INSERT INTO user_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
     [userId]
   );
@@ -116,14 +168,7 @@ export async function loadFullState(userId) {
     profile: {
       displayName: profile?.display_name || '',
     },
-    handles: {
-      codeforces: handles?.codeforces_handle || '',
-      leetcode: handles?.leetcode_handle || '',
-      atcoder: handles?.atcoder_handle || '',
-      cses: handles?.cses_handle || '',
-      codechef: handles?.codechef_handle || '',
-      hackerrank: handles?.hackerrank_handle || '',
-    },
+    handles: handlesFromRow(handles),
     prefs: settings?.prefs && typeof settings.prefs === 'object' ? settings.prefs : {},
     problems: problemsRes.rows.map(rowToProblem),
     notes: notesRes.rows.map(rowToNote),
@@ -148,7 +193,7 @@ export async function saveFullState(userId, data) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await ensureUserRows(userId);
+    await ensureUserRows(userId, client);
 
     if (data.profile) {
       await client.query(
@@ -157,23 +202,7 @@ export async function saveFullState(userId, data) {
       );
     }
 
-    if (data.handles) {
-      await client.query(
-        `UPDATE platform_handles SET
-          codeforces_handle = $2, leetcode_handle = $3, atcoder_handle = $4,
-          cses_handle = $5, codechef_handle = $6, hackerrank_handle = $7, updated_at = NOW()
-         WHERE user_id = $1`,
-        [
-          userId,
-          data.handles.codeforces || null,
-          data.handles.leetcode || null,
-          data.handles.atcoder || null,
-          data.handles.cses || null,
-          data.handles.codechef || null,
-          data.handles.hackerrank || null,
-        ]
-      );
-    }
+    if (data.handles) await updateHandles(client, userId, data.handles);
 
     if (data.contestsLastFetched !== undefined || data.prefs !== undefined) {
       await client.query(
@@ -184,11 +213,7 @@ export async function saveFullState(userId, data) {
          WHERE user_id = $1`,
         [
           userId,
-          data.contestsLastFetched !== undefined
-            ? data.contestsLastFetched
-              ? new Date(data.contestsLastFetched)
-              : null
-            : null,
+          data.contestsLastFetched ? toDate(data.contestsLastFetched, null) : null,
           data.prefs !== undefined ? JSON.stringify(data.prefs || {}) : null,
         ]
       );
@@ -196,208 +221,219 @@ export async function saveFullState(userId, data) {
 
     if (Array.isArray(data.problems)) {
       await client.query('DELETE FROM problems WHERE user_id = $1', [userId]);
-      for (const p of data.problems) {
-        await client.query(
-          `INSERT INTO problems (
-            user_id, client_id, name, platform, url, rating, tags, attempts,
-            code, errors, concept, classification, imported, solved_date, meta
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-          [
-            userId,
-            String(p.id),
-            p.name,
-            p.platform,
-            p.url || '',
-            p.rating || '',
-            JSON.stringify(p.tags || []),
-            p.attempts || 0,
-            p.code || '',
-            p.errors || '',
-            p.concept || '',
-            p.classification || null,
-            !!p.imported,
-            p.date ? new Date(p.date) : new Date(),
-            JSON.stringify(p.meta || {}),
-          ]
-        );
-      }
+      await bulkInsert(
+        client,
+        'problems',
+        [
+          ['user_id', 'uuid'], ['client_id', 'text'], ['name', 'text'], ['platform', 'text'],
+          ['url', 'text'], ['rating', 'text'], ['tags', 'jsonb'], ['attempts', 'int'],
+          ['code', 'text'], ['errors', 'text'], ['concept', 'text'], ['classification', 'text'],
+          ['imported', 'boolean'], ['solved_date', 'timestamptz'], ['meta', 'jsonb'],
+        ],
+        data.problems
+          .filter((p) => p && p.name)
+          .map((p) => ({
+            user_id: userId,
+            client_id: String(p.id ?? Date.now() + Math.random()),
+            name: String(p.name).slice(0, 500),
+            platform: p.platform || 'Other',
+            url: p.url || '',
+            rating: p.rating != null ? String(p.rating) : '',
+            tags: Array.isArray(p.tags) ? p.tags : [],
+            attempts: parseInt(p.attempts, 10) || 0,
+            code: p.code || '',
+            errors: p.errors || '',
+            concept: p.concept || '',
+            classification: ['resolve', 'confident'].includes(p.classification) ? p.classification : null,
+            imported: !!p.imported,
+            solved_date: toDate(p.date),
+            meta: p.meta && typeof p.meta === 'object' ? p.meta : {},
+          }))
+      );
     }
 
     if (Array.isArray(data.notes)) {
       await client.query('DELETE FROM notes WHERE user_id = $1', [userId]);
-      for (const n of data.notes) {
-        await client.query(
-          `INSERT INTO notes (user_id, client_id, title, topic, content, created_at, updated_at, meta)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [
-            userId,
-            String(n.id),
-            n.title,
-            n.topic || '',
-            n.content || '',
-            n.createdAt ? new Date(n.createdAt) : new Date(),
-            n.updatedAt ? new Date(n.updatedAt) : new Date(),
-            JSON.stringify(n.meta || {}),
-          ]
-        );
-      }
+      await bulkInsert(
+        client,
+        'notes',
+        [
+          ['user_id', 'uuid'], ['client_id', 'text'], ['title', 'text'], ['topic', 'text'],
+          ['content', 'text'], ['created_at', 'timestamptz'], ['updated_at', 'timestamptz'], ['meta', 'jsonb'],
+        ],
+        data.notes
+          .filter((n) => n)
+          .map((n) => ({
+            user_id: userId,
+            client_id: String(n.id ?? Date.now() + Math.random()),
+            title: String(n.title || 'Untitled').slice(0, 500),
+            topic: n.topic || '',
+            content: n.content || '',
+            created_at: toDate(n.createdAt),
+            updated_at: toDate(n.updatedAt),
+            meta: n.meta && typeof n.meta === 'object' ? n.meta : {},
+          }))
+      );
     }
 
     if (Array.isArray(data.contests)) {
       await client.query('DELETE FROM user_contests WHERE user_id = $1', [userId]);
-      for (const c of data.contests) {
-        await client.query(
-          `INSERT INTO user_contests (
-            id, user_id, external_id, name, platform, contest_date, duration_minutes,
-            url, source, reminders, fired_reminders, upsolve_added
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-          [
-            String(c.id),
-            userId,
-            c.externalId || null,
-            c.name,
-            c.platform,
-            new Date(c.date),
-            c.duration || 120,
-            c.url || '',
-            c.source || 'auto',
-            JSON.stringify(c.reminders || []),
-            JSON.stringify(c.firedReminders || []),
-            !!c.upsolveAdded,
-          ]
-        );
-      }
+      const seen = new Set();
+      await bulkInsert(
+        client,
+        'user_contests',
+        [
+          ['id', 'text'], ['user_id', 'uuid'], ['external_id', 'text'], ['name', 'text'],
+          ['platform', 'text'], ['contest_date', 'timestamptz'], ['duration_minutes', 'int'],
+          ['url', 'text'], ['source', 'text'], ['reminders', 'jsonb'], ['fired_reminders', 'jsonb'],
+          ['upsolve_added', 'boolean'],
+        ],
+        data.contests
+          .filter((c) => c && c.id != null && c.name && !seen.has(String(c.id)) && seen.add(String(c.id)))
+          .map((c) => ({
+            id: String(c.id),
+            user_id: userId,
+            external_id: c.externalId != null ? String(c.externalId) : null,
+            name: c.name,
+            platform: c.platform || 'Other',
+            contest_date: toDate(c.date),
+            duration_minutes: parseInt(c.duration, 10) || 120,
+            url: c.url || '',
+            source: c.source || 'auto',
+            reminders: c.reminders || [],
+            fired_reminders: c.firedReminders || [],
+            upsolve_added: !!c.upsolveAdded,
+          }))
+      );
     }
 
     if (Array.isArray(data.upsolveProblems)) {
       await client.query('DELETE FROM upsolve_problems WHERE user_id = $1', [userId]);
-      for (const u of data.upsolveProblems) {
-        await client.query(
-          `INSERT INTO upsolve_problems (
-            user_id, client_id, name, platform, contest_name, contest_id, tags,
-            status, url, is_contest_placeholder
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [
-            userId,
-            String(u.id),
-            u.name,
-            u.platform,
-            u.contest || '',
-            u.contestId ? String(u.contestId) : null,
-            JSON.stringify(u.tags || []),
-            u.status || 'unsolved',
-            u.url || '',
-            !!u.isContestPlaceholder,
-          ]
-        );
-      }
+      await bulkInsert(
+        client,
+        'upsolve_problems',
+        [
+          ['user_id', 'uuid'], ['client_id', 'text'], ['name', 'text'], ['platform', 'text'],
+          ['contest_name', 'text'], ['contest_id', 'text'], ['tags', 'jsonb'], ['status', 'text'],
+          ['url', 'text'], ['is_contest_placeholder', 'boolean'],
+        ],
+        data.upsolveProblems
+          .filter((u) => u && u.name)
+          .map((u) => ({
+            user_id: userId,
+            client_id: String(u.id ?? Date.now() + Math.random()),
+            name: u.name,
+            platform: u.platform || 'Other',
+            contest_name: u.contest || '',
+            contest_id: u.contestId != null ? String(u.contestId) : null,
+            tags: Array.isArray(u.tags) ? u.tags : [],
+            status: u.status === 'solved' ? 'solved' : 'unsolved',
+            url: u.url || '',
+            is_contest_placeholder: !!u.isContestPlaceholder,
+          }))
+      );
     }
 
     if (data.revisionProblems !== undefined || data.revisionGeneratedAt !== undefined) {
-      await client.query(
-        `DELETE FROM revision_items WHERE session_id IN (
-          SELECT id FROM revision_sessions WHERE user_id = $1
-        )`,
-        [userId]
-      );
+      // revision_items cascade from revision_sessions
       await client.query('DELETE FROM revision_sessions WHERE user_id = $1', [userId]);
 
       if (data.revisionGeneratedAt && Array.isArray(data.revisionProblems) && data.revisionProblems.length) {
         const { rows: sessRows } = await client.query(
-          `INSERT INTO revision_sessions (user_id, generated_at)
-           VALUES ($1, $2) RETURNING id`,
-          [userId, new Date(data.revisionGeneratedAt)]
+          `INSERT INTO revision_sessions (user_id, generated_at) VALUES ($1, $2) RETURNING id`,
+          [userId, toDate(data.revisionGeneratedAt)]
         );
-        const sessionId = sessRows[0].id;
-
-        for (const rp of data.revisionProblems) {
-          const { rows: probRows } = await client.query(
-            'SELECT id FROM problems WHERE user_id = $1 AND client_id = $2',
-            [userId, String(rp.id)]
-          );
-          if (probRows[0]) {
-            await client.query(
-              `INSERT INTO revision_items (session_id, problem_id, revision_status)
-               VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-              [sessionId, probRows[0].id, rp.revisionStatus || 'pending']
-            );
-          }
-        }
+        const items = data.revisionProblems.map((rp) => ({
+          client_id: String(rp.id),
+          status: rp.revisionStatus === 'done' ? 'done' : 'pending',
+        }));
+        await client.query(
+          `INSERT INTO revision_items (session_id, problem_id, revision_status)
+           SELECT $1, p.id, x.status
+           FROM jsonb_to_recordset($3::jsonb) AS x(client_id text, status text)
+           JOIN problems p ON p.user_id = $2 AND p.client_id = x.client_id
+           ON CONFLICT DO NOTHING`,
+          [sessRows[0].id, userId, JSON.stringify(items)]
+        );
       }
     }
 
     if (Array.isArray(data.revisionHistory)) {
       await client.query('DELETE FROM revision_history WHERE user_id = $1', [userId]);
-      for (const h of data.revisionHistory) {
-        await client.query(
-          `INSERT INTO revision_history (user_id, event_date, event_type, metadata)
-           VALUES ($1, $2, $3, $4)`,
-          [
-            userId,
-            h.date ? new Date(h.date) : new Date(),
-            h.type || 'completed',
-            JSON.stringify(h.metadata || {}),
-          ]
-        );
-      }
+      await bulkInsert(
+        client,
+        'revision_history',
+        [['user_id', 'uuid'], ['event_date', 'timestamptz'], ['event_type', 'text'], ['metadata', 'jsonb']],
+        data.revisionHistory
+          .filter((h) => h)
+          .map((h) => ({
+            user_id: userId,
+            event_date: toDate(h.date),
+            event_type: h.type || 'completed',
+            metadata: h.metadata && typeof h.metadata === 'object' ? h.metadata : {},
+          }))
+      );
     }
 
     if (Array.isArray(data.contestHistory)) {
       await client.query('DELETE FROM contest_history WHERE user_id = $1', [userId]);
-      for (const h of data.contestHistory) {
-        await client.query(
-          `INSERT INTO contest_history (
-            user_id, contest_id, name, platform, contest_date, duration_minutes, ended_at, upsolve_added
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [
-            userId,
-            h.contestId ? String(h.contestId) : null,
-            h.name,
-            h.platform,
-            new Date(h.date),
-            h.duration || null,
-            h.endedAt ? new Date(h.endedAt) : new Date(),
-            !!h.upsolveAdded,
-          ]
-        );
-      }
+      await bulkInsert(
+        client,
+        'contest_history',
+        [
+          ['user_id', 'uuid'], ['contest_id', 'text'], ['name', 'text'], ['platform', 'text'],
+          ['contest_date', 'timestamptz'], ['duration_minutes', 'int'], ['ended_at', 'timestamptz'],
+          ['upsolve_added', 'boolean'],
+        ],
+        data.contestHistory
+          .filter((h) => h && h.name)
+          .map((h) => ({
+            user_id: userId,
+            contest_id: h.contestId != null ? String(h.contestId) : null,
+            name: h.name,
+            platform: h.platform || 'Other',
+            contest_date: toDate(h.date),
+            duration_minutes: parseInt(h.duration, 10) || null,
+            ended_at: toDate(h.endedAt),
+            upsolve_added: !!h.upsolveAdded,
+          }))
+      );
     }
 
     if (Array.isArray(data.contestPerformances)) {
-      try {
-        await client.query('DELETE FROM contest_performances WHERE user_id = $1', [userId]);
-        for (const p of data.contestPerformances) {
-          await client.query(
-            `INSERT INTO contest_performances (
-              user_id, client_id, contest_id, contest_name, platform, contest_date,
-              duration_minutes, solved_live, problems, notes, logged_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-            [
-              userId,
-              String(p.id),
-              p.contestId ? String(p.contestId) : null,
-              p.contestName || p.name,
-              p.platform,
-              new Date(p.contestDate || p.date),
-              p.duration || 120,
-              p.solvedLive ?? 0,
-              JSON.stringify(p.problems || []),
-              p.notes || '',
-              p.loggedAt ? new Date(p.loggedAt) : new Date(),
-            ]
-          );
-        }
-      } catch (err) {
-        if (err.code !== '42P01') throw err;
-      }
+      await client.query('DELETE FROM contest_performances WHERE user_id = $1', [userId]);
+      await bulkInsert(
+        client,
+        'contest_performances',
+        [
+          ['user_id', 'uuid'], ['client_id', 'text'], ['contest_id', 'text'], ['contest_name', 'text'],
+          ['platform', 'text'], ['contest_date', 'timestamptz'], ['duration_minutes', 'int'],
+          ['solved_live', 'int'], ['problems', 'jsonb'], ['notes', 'text'], ['logged_at', 'timestamptz'],
+        ],
+        data.contestPerformances
+          .filter((p) => p && (p.contestName || p.name))
+          .map((p) => ({
+            user_id: userId,
+            client_id: String(p.id ?? Date.now() + Math.random()),
+            contest_id: p.contestId != null ? String(p.contestId) : null,
+            contest_name: p.contestName || p.name,
+            platform: p.platform || 'Other',
+            contest_date: toDate(p.contestDate || p.date),
+            duration_minutes: parseInt(p.duration, 10) || 120,
+            solved_live: parseInt(p.solvedLive, 10) || 0,
+            problems: Array.isArray(p.problems) ? p.problems : [],
+            notes: p.notes || '',
+            logged_at: toDate(p.loggedAt),
+          }))
+      );
     }
 
     await client.query('COMMIT');
-    return loadFullState(userId);
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     client.release();
   }
+  return loadFullState(userId);
 }

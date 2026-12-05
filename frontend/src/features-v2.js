@@ -421,13 +421,11 @@ export async function fetchRatingHistory(state, handles) {
     }
   }
   const lc = handles.leetcode?.trim();
-  if (lc) {
+  if (lc && window.api?.leetcodeProfile) {
     try {
-      const res = await fetch(`https://alfa-leetcode-api.onrender.com/${encodeURIComponent(lc)}`);
-      if (res.ok) {
-        const u = await res.json();
-        const r = u.ranking || u.contestRanking || 0;
-        hist.leetcode.push({ date: new Date().toISOString(), rating: r });
+      const u = await window.api.leetcodeProfile(lc);
+      if (u.contestRating) {
+        hist.leetcode.push({ date: new Date().toISOString(), rating: u.contestRating });
         if (hist.leetcode.length > 60) hist.leetcode = hist.leetcode.slice(-60);
       }
     } catch (e) {

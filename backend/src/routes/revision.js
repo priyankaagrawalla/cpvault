@@ -78,7 +78,10 @@ router.post('/generate', requireAuth, async (req, res) => {
 });
 
 router.patch('/items/:clientId', requireAuth, async (req, res) => {
-  const { revisionStatus } = req.body;
+  const { revisionStatus = 'done' } = req.body;
+  if (!['pending', 'done'].includes(revisionStatus)) {
+    return res.status(400).json({ error: "revisionStatus must be 'pending' or 'done'" });
+  }
   const { rows: sessions } = await pool.query(
     `SELECT id FROM revision_sessions WHERE user_id = $1 ORDER BY generated_at DESC LIMIT 1`,
     [req.user.id]

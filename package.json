@@ -10,6 +10,7 @@
     "build:web": "npm run build --prefix frontend",
     "build": "npm run build:web",
     "start": "npm run build:web && npm start --prefix backend",
-    "start:prod": "NODE_ENV=production npm start --prefix backend"
+    "start:prod": "npm run start:prod --prefix backend",
+    "test": "npm test --prefix backend"
   }
 }

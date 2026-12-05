@@ -31,6 +31,10 @@ async function request(path, options = {}) {
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && authToken && !path.startsWith('/auth/login')) {
+    // Token expired or revoked: drop it and send the user back to sign in.
+    window.dispatchEvent(new CustomEvent('cpvault:unauthorized'));
+  }
   if (!res.ok) throw new Error(data.error || res.statusText || 'Request failed');
   return data;
 }
@@ -60,4 +64,9 @@ export const api = {
     request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
   resetPassword: (token, password) =>
     request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }),
+  // Third-party platform data, fetched server-side (avoids CORS and dead public proxies)
+  upcomingContests: () => request('/external/contests'),
+  leetcodeSolved: (handle) => request(`/external/leetcode/${encodeURIComponent(handle)}/solved`),
+  leetcodeProfile: (handle) => request(`/external/leetcode/${encodeURIComponent(handle)}/profile`),
+  atcoderSolved: (handle) => request(`/external/atcoder/${encodeURIComponent(handle)}/solved`),
 };

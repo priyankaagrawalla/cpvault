@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAuth } from '../middleware/auth.js';
-import { ensureUserRows } from '../services/userData.js';
+import { saveFullState } from '../services/userData.js';
 import { rowToContest } from '../utils/serialize.js';
 import { buildContestAnalytics, rowToPerformance } from '../services/contestAnalytics.js';
 
@@ -26,31 +26,8 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.put('/', requireAuth, async (req, res) => {
   const { contests, contestsLastFetched } = req.body;
-  await ensureUserRows(req.user.id);
-
-  await pool.query('DELETE FROM user_contests WHERE user_id = $1', [req.user.id]);
-  for (const c of contests || []) {
-    await pool.query(
-      `INSERT INTO user_contests (
-        id, user_id, external_id, name, platform, contest_date, duration_minutes,
-        url, source, reminders, fired_reminders, upsolve_added
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [
-        String(c.id), req.user.id, c.externalId || null, c.name, c.platform,
-        new Date(c.date), c.duration || 120, c.url || '', c.source || 'auto',
-        JSON.stringify(c.reminders || []), JSON.stringify(c.firedReminders || []),
-        !!c.upsolveAdded,
-      ]
-    );
-  }
-
-  if (contestsLastFetched !== undefined) {
-    await pool.query(
-      `UPDATE user_settings SET contests_last_fetched = $2, updated_at = NOW() WHERE user_id = $1`,
-      [req.user.id, contestsLastFetched ? new Date(contestsLastFetched) : null]
-    );
-  }
-
+  if (!Array.isArray(contests)) return res.status(400).json({ error: 'contests array required' });
+  await saveFullState(req.user.id, { contests, contestsLastFetched });
   res.json({ ok: true });
 });
 

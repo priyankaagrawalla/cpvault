@@ -1,117 +1,193 @@
-# CP Vault — Full-Stack
+# CP Vault
 
-Competitive programming tracker migrated from a single-page `localStorage` app to **Node.js + Express + PostgreSQL + JWT**.
+A full-stack platform for tracking competitive programming progress across **Codeforces, LeetCode and AtCoder**: problem management, spaced-repetition revision, notes, contest tracking and upsolve queues, with per-user accounts.
 
-## Stack
+**Stack:** JavaScript · Node.js · Express 5 · PostgreSQL · JWT · bcrypt · Vite
 
-| Layer | Technology |
-|-------|------------|
-| Frontend | Vite + original CP Vault UI |
-| Backend | Express 4 |
-| Database | PostgreSQL 16 |
-| Auth | JWT + bcrypt password hashing |
+---
 
 ## Features
 
-- User **registration**, **login**, **logout**
-- Per-user data: **profile**, **platform handles**, **problems**, **notes**, **classifications**, **revision** sessions/history, **contests**, **contest history**, **upsolve** queue
-- **Admin** role: list all users (`GET /api/admin/users`)
-- **Import** legacy `localStorage` (`cpvault_v4`, `cpv_cf`, `cpv_lc`, `cpv_at`)
-- **Contest performance** — log live solves vs upsolves, platform breakdown, upsolve rate
+**Problems**
+- One-click sync of solved problems from **Codeforces** (full history), **AtCoder** (full history) and **LeetCode** (recent accepted submissions), with ratings/difficulty and tags. Duplicates are skipped.
+- Add problems manually with code, mistakes, key concept, attempts and time taken. Version history of solutions.
+- Tag Explorer, search, and classification into **Re-Solve** / **Confident**.
 
-## Deploy (Vercel + Render + Neon + UptimeRobot)
+**Revision**
+- Spaced-repetition scheduling: problems come back after growing intervals, and a failed attempt resets the schedule.
+- Generated revision sessions with completion history.
 
-Step-by-step: **[DEPLOY_RENDER_VERCEL_NEON.md](DEPLOY_RENDER_VERCEL_NEON.md)**
+**Contests**
+- Upcoming contests from **Codeforces, AtCoder, CodeChef and LeetCode**, with countdowns, a calendar view, browser reminders and `.ics` export.
+- Log contest results (solved live vs. upsolved). Unsolved problems go to the **Upsolve** queue.
+- Contest analytics: upsolve rate, per-platform breakdown, rating history.
 
-## Quick start (local dev)
+**Notes and analysis**
+- Markdown notes by topic, linkable to problems.
+- Dashboard with goals, activity heatmap, period comparison and practice recommendations.
 
-### 1. PostgreSQL
+**Accounts and admin**
+- Register / login with **JWT**, passwords hashed with **bcrypt** (12 rounds). Rate-limited auth endpoints.
+- Password reset by email (token hashed at rest, expires after 1 hour).
+- Expired sessions return the user to the sign-in screen automatically.
+- **Role-based admin**: admins can list users, view per-user stats and promote or demote users.
+- Import of the legacy single-file `localStorage` version (`cpvault_v4`).
+
+---
+
+## Architecture
+
+```
+frontend/  Vite single-page app (vanilla JS)
+  index.html          UI + page logic
+  src/api.js          API client (JWT in localStorage, auto sign-out on 401)
+  src/bootstrap.js    auth screens, session handling
+  src/features-v2.js  goals, revision scheduling, analytics widgets
+
+backend/   Express 5 REST API
+  src/routes/         auth, data, problems, notes, revision, contests,
+                      upsolve, handles, profile, admin, notifications, external
+  src/services/       userData (bulk state save/load), contestAnalytics,
+                      externalPlatforms (CF / AtCoder / CodeChef / LeetCode),
+                      passwordReset, email
+  src/db/             schema.sql + idempotent migrations
+  test/               end-to-end API tests (node:test)
+```
+
+**Third-party data is fetched by the backend.** LeetCode's GraphQL API and CodeChef block browser requests (CORS), and the public proxies the app used to rely on are no longer reliable. The `/api/external/*` endpoints call those sites from the server and cache the results (contests for 15 minutes). If one site is down, contests from the others still load. Codeforces is still called directly from the browser.
+
+**Saving is bulk.** The client saves its whole state in one request. The server writes each table in a single `INSERT … SELECT FROM jsonb_to_recordset(...)` inside a transaction, so saving thousands of problems takes one query per table, not one query per row.
+
+---
+
+## Quick start (local)
+
+Requires **Node 20+** and **Docker** (or your own PostgreSQL).
 
 ```bash
+# 1. Database
 docker compose up -d postgres
-```
 
-Or use your own Postgres and set `DATABASE_URL` in `backend/.env`.
-
-### 2. Backend
-
-```bash
+# 2. Backend
 cp backend/.env.example backend/.env
-cd backend && npm install && npm run db:init && npm run dev
+npm install --prefix backend
+npm run db:init            # creates tables + runs migrations
+npm run dev:api            # http://localhost:3001
+
+# 3. Frontend (second terminal)
+npm install --prefix frontend
+npm run dev:web            # http://localhost:5173, proxies /api to :3001
 ```
 
-API: `http://localhost:3001`
-
-### 3. Frontend (development)
+**Single-process mode** (the API serves the built frontend):
 
 ```bash
-cd frontend && npm install && npm run dev
+npm start                  # builds frontend, then serves everything on http://localhost:3001
 ```
 
-App: `http://localhost:5173` (proxies `/api` to the backend)
+`scripts/check-setup.sh` checks that Node, dependencies and Postgres are ready.
 
-### 4. Production-style (API serves built frontend)
+### Make yourself an admin
+
+Register in the app, then:
 
 ```bash
-cd frontend && npm run build
-cd ../backend && npm start
+npm run make-admin --prefix backend -- you@example.com
 ```
 
-Open `http://localhost:3001`
+### Run the tests
 
-## Create an admin user
+The tests start the API against a **disposable** database. They are skipped unless `TEST_DATABASE_URL` is set, so they never touch a real database.
 
-Register normally, then promote in Postgres:
-
-```sql
-UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
+```bash
+docker run -d --rm --name cpvault-test-pg -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=cpvault -p 55432:5432 postgres:16-alpine
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:55432/cpvault npm test
 ```
 
-## API routes
+GitHub Actions runs the same suite on every push (`.github/workflows/ci.yml`).
+
+---
+
+## Deployment
+
+### Option A: one Render service + Neon (recommended)
+
+1. Create a free Postgres database on [Neon](https://neon.tech) and copy the **pooled** connection string (`...-pooler.neon.tech/...?sslmode=require`).
+2. On [Render](https://render.com), choose **New → Blueprint** and select this repo. `render.yaml` creates one web service that builds the frontend and serves it from the API.
+3. In the service's environment, set `DATABASE_URL` to the Neon string and `FRONTEND_URL` to the service URL. `JWT_SECRET` is generated for you.
+4. Deploy. The schema and migrations are applied automatically on every start.
+
+> Render's own free Postgres is deleted after 30 days, so this setup uses Neon instead.
+> Free Render services sleep when idle. A monitor such as UptimeRobot pinging `/api/health` keeps the service awake.
+
+### Option B: frontend on Vercel, API on Render
+
+- **Vercel:** root directory `frontend`, env `VITE_API_URL=https://<your-api>.onrender.com/api`. `vercel.json` already rewrites routes for the SPA.
+- **Render:** set `SERVE_FRONTEND=false` and `CORS_ORIGIN=https://<your-app>.vercel.app`.
+
+### Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string. SSL is enabled automatically for Neon / `sslmode=require` |
+| `JWT_SECRET` | in production | Token signing secret. The server will not start in production without it |
+| `JWT_EXPIRES_IN` | no | Token lifetime (default `7d`) |
+| `PORT` | no | Default `3001` |
+| `CORS_ORIGIN` | split deploy | Allowed frontend origin(s), comma-separated |
+| `SERVE_FRONTEND` | no | Set to `false` to disable serving `frontend/dist` |
+| `FRONTEND_URL` | for email | Base URL used in password-reset links |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Email for password resets and contest digests. Without SMTP, reset links are returned in the API response in development |
+| `NOTIFY_CRON_SECRET` | no | Enables `POST /api/notifications/cron/contest-reminders` (header `x-cron-secret`) |
+
+---
+
+## API
+
+All routes are under `/api`. Every route except auth and health needs `Authorization: Bearer <token>`.
 
 | Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/auth/register` | Register |
-| POST | `/api/auth/login` | Login → JWT |
-| POST | `/api/auth/logout` | Logout (client clears token) |
-| GET | `/api/auth/me` | Current user |
-| GET/PUT | `/api/data` | Load/save full app state |
-| POST | `/api/data/import-local` | Import `cpvault_v4` JSON |
-| GET/PUT | `/api/profile` | User profile |
-| GET/PUT | `/api/handles` | CF / LC / AtCoder handles |
-| GET/POST/PUT/DELETE | `/api/problems` | Problems CRUD |
-| GET/POST/PUT/DELETE | `/api/notes` | Notes CRUD |
-| GET/POST/PATCH | `/api/revision` | Revision session |
-| GET/PUT | `/api/contests` | Contests + last fetched |
-| GET/POST | `/api/contests/history` | Past contests |
-| GET/POST/PATCH/DELETE | `/api/upsolve` | Upsolve queue |
-| GET | `/api/admin/users` | Admin: list users |
-| GET | `/api/admin/users/:id` | Admin: user detail |
-| GET | `/api/contests/analytics` | Contest performance summary |
+|---|---|---|
+| POST | `/auth/register` | Create account → JWT |
+| POST | `/auth/login` | Login → JWT |
+| POST | `/auth/logout` | Logout (client discards token) |
+| GET | `/auth/me` | Current user |
+| POST | `/auth/forgot-password` | Email a reset link |
+| POST | `/auth/reset-password` | Set a new password with a reset token |
+| GET / PUT | `/data` | Load / save full app state (transactional, bulk) |
+| POST | `/data/import-local` | Import legacy `cpvault_v4` JSON |
+| GET / PUT | `/profile` | Display name |
+| GET / PUT | `/handles` | Platform handles (partial updates) |
+| GET / POST | `/problems` | List / create problems |
+| PUT / DELETE | `/problems/:id` | Update / delete a problem |
+| GET / POST | `/notes` | List / create notes |
+| PUT / DELETE | `/notes/:id` | Update / delete a note |
+| GET | `/revision` | Current revision session + history |
+| POST | `/revision/generate` | Start a revision session |
+| PATCH | `/revision/items/:id` | Mark a revision item pending / done |
+| GET / PUT | `/contests` | Tracked contests |
+| GET | `/contests/analytics` | Contest performance summary |
+| GET / POST | `/contests/history` | Past contests |
+| GET / POST | `/upsolve` | Upsolve queue |
+| PATCH / DELETE | `/upsolve/:id` | Update / remove an upsolve item |
+| GET | `/external/contests` | Upcoming contests (CF, AtCoder, CodeChef, LeetCode) |
+| GET | `/external/leetcode/:handle/solved` | Recent LeetCode ACs with difficulty + tags |
+| GET | `/external/leetcode/:handle/profile` | LeetCode contest rating and solve counts |
+| GET | `/external/atcoder/:handle/solved` | All AtCoder ACs with estimated difficulty |
+| POST | `/notifications/contest-reminders` | Email yourself a contest digest |
+| POST | `/notifications/cron/contest-reminders` | Cron: digest to all opted-in users |
+| GET | `/admin/users` | Admin: list users with stats |
+| GET | `/admin/users/:id` | Admin: user detail |
+| PATCH | `/admin/users/:id/role` | Admin: promote / demote a user |
+| GET | `/health` | Health check |
 
-## Database schema (localStorage → tables)
+### Database
 
-| localStorage | Table(s) |
-|--------------|----------|
-| `cpvault_v4.problems` | `problems` |
-| `cpvault_v4.notes` | `notes` |
-| `cpvault_v4.contests` | `user_contests` |
-| `cpvault_v4.upsolveProblems` | `upsolve_problems` |
-| `cpvault_v4.revisionProblems` + `revisionGeneratedAt` | `revision_sessions`, `revision_items` |
-| `cpvault_v4.revisionHistory` | `revision_history` |
-| `cpvault_v4.contestHistory` | `contest_history` |
-| `cpvault_v4.contestsLastFetched` | `user_settings` |
-| `cpv_cf`, `cpv_lc`, `cpv_at` | `platform_handles` |
-| (new) | `profiles`, `users` |
-| `cpvault_v4.contestPerformances` | `contest_performances` |
+Main tables: `users`, `profiles`, `platform_handles`, `user_settings`, `problems`, `notes`, `revision_sessions`, `revision_items`, `revision_history`, `user_contests`, `contest_history`, `contest_performances`, `upsolve_problems`, `password_reset_tokens`. Every user-owned table references `users(id) ON DELETE CASCADE`. See [`backend/src/db/schema.sql`](backend/src/db/schema.sql) and [`backend/src/db/migrations/`](backend/src/db/migrations/).
 
-Schema file: `backend/src/db/schema.sql`
+---
 
-## Environment
+## Known limitations
 
-See `backend/.env.example`:
-
-- `DATABASE_URL` — PostgreSQL connection string
-- `JWT_SECRET` — signing secret (change in production)
-- `JWT_EXPIRES_IN` — e.g. `7d`
-- `CORS_ORIGIN` — frontend origin for dev (`http://localhost:5173`)
+- **LeetCode** only exposes your ~20 most recent accepted submissions publicly, so each sync adds your latest solves. Add older problems manually. Tags for problems from very recent contests are hidden by LeetCode for a while.
+- The rate limiter and the external-data cache are in memory, which is fine for a single instance.

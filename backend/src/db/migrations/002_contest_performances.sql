@@ -1,4 +1,4 @@
--- Run if upgrading an existing database: npm run db:init won't re-run schema; apply this manually or via migrate script
+-- Kept for databases created before contest_performances was added to schema.sql (idempotent).
 
 CREATE TABLE IF NOT EXISTS contest_performances (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

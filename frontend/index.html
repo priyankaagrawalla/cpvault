@@ -1040,7 +1040,7 @@ async function syncCF(){
   persistHandles();
   setSyncStatus('<span class="spinner"></span> Fetching Codeforces...','');
   try{
-    const res=await fetch(`https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}&from=1&count=1000`);
+    const res=await fetch(`https://codeforces.com/api/user.status?handle=${encodeURIComponent(handle)}`);
     const data=await res.json();
     if(data.status!=='OK')throw new Error(data.comment||'CF API error');
     const wrongMap={};
@@ -1061,92 +1061,45 @@ async function syncCF(){
 }
 
 // ======= SYNC LC =======
+// LeetCode is fetched through our backend (LeetCode GraphQL blocks browser CORS).
+// LeetCode only exposes recent accepted submissions publicly, so each sync adds your latest solves.
 async function syncLC(){
   const username=document.getElementById('lc-handle').value.trim();
   if(!username){setSyncStatus('Enter your LeetCode username','err');return;}
   persistHandles();
   setSyncStatus('<span class="spinner"></span> Fetching LeetCode...','');
   try{
-    // Fetch accepted submissions (higher limit to get more problems)
-    const res=await fetch(`https://alfa-leetcode-api.onrender.com/${encodeURIComponent(username)}/acSubmission?limit=500`);
-    if(!res.ok)throw new Error(`HTTP ${res.status}`);
-    const data=await res.json();const subs=data.submission||data.acSubmission||[];
-    if(!Array.isArray(subs))throw new Error('Unexpected response format');
-    if(!subs.length){
-      // Try to verify the user exists
-      const userRes=await fetch(`https://alfa-leetcode-api.onrender.com/${encodeURIComponent(username)}`);
-      if(!userRes.ok)throw new Error('User not found or API unavailable');
-      const userData=await userRes.json();
-      if(userData.errors)throw new Error('User not found: '+username);
-      setSyncStatus('No accepted submissions found','ok');return;
-    }
-    const seen=new Set();const problems=[];
-    // Collect unique problems
-    const uniqueSubs=[];
-    for(const s of subs){
-      const title=s.title||'';if(!title||seen.has(title))continue;seen.add(title);
-      uniqueSubs.push(s);
-    }
-    setSyncStatus(`<span class="spinner"></span> Fetching details for ${uniqueSubs.length} problems...`,'');
-    // Fetch tags and difficulty in batches of 5 with delay to avoid overwhelming the API
-    const BATCH_SIZE=5;
-    for(let i=0;i<uniqueSubs.length;i+=BATCH_SIZE){
-      const batch=uniqueSubs.slice(i,i+BATCH_SIZE);
-      const results=await Promise.allSettled(batch.map(async s=>{
-        const slug=s.titleSlug||s.title.toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9-]/g,'');
-        let tags=[];let difficulty='';
-        try{
-          const tr=await fetch(`https://alfa-leetcode-api.onrender.com/select?titleSlug=${encodeURIComponent(slug)}`);
-          if(tr.ok){
-            const td=await tr.json();
-            tags=normalizeTags((td.topicTags||[]).map(t=>t.name||t.slug||''));
-            difficulty=td.difficulty||'';
-          }
-        }catch(e){}
-        return{s,slug,tags,difficulty};
-      }));
-      for(const r of results){
-        if(r.status!=='fulfilled')continue;
-        const{s,slug,tags,difficulty}=r.value;
-        problems.push({
-          name:s.title,
-          platform:'LeetCode',
-          rating:difficulty||s.difficulty||'',
-          tags:tags.length?tags:[UNCATEGORIZED_TAG],
-          attempts:0,
-          url:`https://leetcode.com/problems/${slug}/`,
-          date:localDateTimeIso(s.timestamp?new Date(parseInt(s.timestamp)*1000):new Date())
-        });
-      }
-      // Small delay between batches to avoid rate limiting
-      if(i+BATCH_SIZE<uniqueSubs.length)await new Promise(r=>setTimeout(r,300));
-      setSyncStatus(`<span class="spinner"></span> Fetched ${Math.min(i+BATCH_SIZE,uniqueSubs.length)}/${uniqueSubs.length} problems...`,'');
-    }
+    const data=await api.leetcodeSolved(username);
+    const subs=data.problems||[];
+    if(!subs.length){setSyncStatus('No recent accepted submissions found','ok');return;}
+    const problems=subs.map(s=>({
+      name:s.name,
+      platform:'LeetCode',
+      rating:s.rating||'',
+      tags:normalizeTags(s.tags||[]).length?normalizeTags(s.tags||[]):[UNCATEGORIZED_TAG],
+      attempts:0,
+      url:s.url||`https://leetcode.com/problems/${s.slug}/`,
+      date:localDateTimeIso(s.timestamp?new Date(s.timestamp*1000):new Date())
+    }));
     const added=await autoImportProblems(problems,`LeetCode — ${username}`);
-    setSyncStatus(`Synced ${problems.length} AC problems · ${added} new`,'ok');
-  }catch(e){setSyncStatus('Error: '+(e.message||'Failed — API may be slow, retry'),'err');}
+    setSyncStatus(`Synced ${problems.length} recent AC problems · ${added} new`,'ok');
+  }catch(e){setSyncStatus('Error: '+(e.message||'Failed — retry in a moment'),'err');}
 }
 
 // ======= SYNC AT =======
+// Fetched through the backend, which pages through the AtCoder Problems API (500 submissions per call).
 async function syncAT(){
   const user=document.getElementById('at-handle').value.trim();
   if(!user){setSyncStatus('Enter your AtCoder username','err');return;}
   persistHandles();
   setSyncStatus('<span class="spinner"></span> Fetching AtCoder...','');
   try{
-    let probMeta={};
-    try{const pr=await fetch('https://kenkoooo.com/atcoder/resources/problems.json');const pd=await pr.json();pd.forEach(p=>probMeta[p.id]=p);}catch(e){}
-    const res2=await fetch(`https://kenkoooo.com/atcoder/atcoder-api/v3/user/submissions?user=${encodeURIComponent(user)}&from_second=0`);
-    if(!res2.ok)throw new Error('AtCoder API error');
-    const subs=await res2.json();
-    const seen=new Set();const problems=[];
-    for(const s of subs){
-      if(s.result!=='AC')continue;if(seen.has(s.problem_id))continue;seen.add(s.problem_id);
-      const meta=probMeta[s.problem_id]||{};
-      let tags=normalizeTags(meta.tags||[]);
-      if(!tags.length&&meta.title){const tl=meta.title.toLowerCase();if(tl.includes('tree'))tags=['Trees'];else if(tl.includes('graph'))tags=['Graphs'];}
-      problems.push({name:meta.title||s.problem_id,platform:'AtCoder',rating:meta.point?String(meta.point):'',tags:tags.length?tags:[UNCATEGORIZED_TAG],attempts:0,url:`https://atcoder.jp/contests/${s.contest_id}/tasks/${s.problem_id}`,date:localDateTimeIso(new Date(s.epoch_second*1000))});
-    }
+    const data=await api.atcoderSolved(user);
+    const problems=(data.problems||[]).map(p=>{
+      let tags=normalizeTags(p.tags||[]);
+      if(!tags.length&&p.name){const tl=p.name.toLowerCase();if(tl.includes('tree'))tags=['Trees'];else if(tl.includes('graph'))tags=['Graphs'];}
+      return{name:p.name,platform:'AtCoder',rating:p.rating||'',tags:tags.length?tags:[UNCATEGORIZED_TAG],attempts:0,url:p.url,date:localDateTimeIso(p.timestamp?new Date(p.timestamp*1000):new Date())};
+    });
     const added=await autoImportProblems(problems,`AtCoder — ${user}`);
     setSyncStatus(`Synced ${problems.length} AC problems · ${added} new`,'ok');
   }catch(e){setSyncStatus('Error: '+(e.message||'Failed'),'err');}
@@ -2027,12 +1980,6 @@ function formatCountdown(ms){
   return mins+'m';
 }
 
-async function fetchViaProxy(url){
-  const res=await fetch('https://api.allorigins.win/raw?url='+encodeURIComponent(url));
-  if(!res.ok)throw new Error('Proxy fetch failed');
-  return res.json();
-}
-
 async function fetchCFContests(){
   const res=await fetch('https://codeforces.com/api/contest.list?gym=false');
   const data=await res.json();
@@ -2044,59 +1991,6 @@ async function fetchCFContests(){
     duration:Math.max(1,Math.round((c.durationSeconds||7200)/60)),
     url:'https://codeforces.com/contests/'+c.id,source:'auto'
   }));
-}
-
-async function fetchATContests(){
-  const res=await fetch('https://kenkoooo.com/atcoder/resources/contests.json');
-  const data=await res.json();
-  const now=Date.now()/1000;
-  return data.filter(c=>c.start_epoch_second>now).map(c=>({
-    id:'at-'+c.id,externalId:String(c.id),name:c.title,platform:'AtCoder',
-    date:new Date(c.start_epoch_second*1000).toISOString(),
-    duration:Math.max(1,Math.round((c.duration_second||7200)/60)),
-    url:'https://atcoder.jp/contests/'+c.id,source:'auto'
-  }));
-}
-
-async function fetchCCContests(){
-  const data=await fetchViaProxy('https://www.codechef.com/api/list/contests/all?sort_by=START&sorting_order=asc&offset=0&mode=all');
-  const list=data.future_contests||[];
-  return list.map(c=>{
-    const start=new Date(c.contest_start_date_iso||c.contest_start_date);
-    const end=new Date(c.contest_end_date_iso||c.contest_end_date);
-    const dur=Math.max(1,Math.round((end-start)/60000)||180);
-    return{id:'cc-'+c.code,externalId:c.code,name:c.contest_name,platform:'CodeChef',
-      date:start.toISOString(),duration:dur,url:'https://www.codechef.com/'+c.code,source:'auto'};
-  }).filter(c=>new Date(c.date)>new Date());
-}
-
-async function fetchLCContests(){
-  try{
-    const res=await fetch('https://alfa-leetcode-api.onrender.com/contests');
-    if(!res.ok)throw new Error('LC API error');
-    const data=await res.json();
-    const list=Array.isArray(data)?data:(data.contest_calendar||data.contests||[]);
-    return list.filter(c=>{
-      const start=c.startTime||(c.start_time?c.start_time*1000:null)||(c.start_time_seconds?c.start_time_seconds*1000:null);
-      return start&&start>Date.now();
-    }).map(c=>{
-      const startMs=c.startTime||(c.start_time*1000)||(c.start_time_seconds*1000);
-      const dur=Math.max(1,Math.round((c.duration||7200)/60));
-      const title=c.title||c.contest_title||'LeetCode Contest';
-      const slug=c.titleSlug||c.title_slug||'';
-      return{id:'lc-'+(slug||title.replace(/\s+/g,'-').toLowerCase()),externalId:slug||title,name:title,platform:'LeetCode',
-        date:new Date(startMs).toISOString(),duration:dur,
-        url:slug?'https://leetcode.com/contest/'+slug:'https://leetcode.com/contest/',source:'auto'};
-    });
-  }catch(e){
-    const data=await fetchViaProxy('https://leetcode.com/contest/api/list/');
-    const list=(data.contests||[]).filter(c=>c.start_time*1000>Date.now());
-    return list.map(c=>({
-      id:'lc-'+c.title_slug,externalId:c.title_slug,name:c.title,platform:'LeetCode',
-      date:new Date(c.start_time*1000).toISOString(),duration:Math.max(1,Math.round((c.duration||7200)/60)),
-      url:'https://leetcode.com/contest/'+c.title_slug,source:'auto'
-    }));
-  }
 }
 
 function mergeContests(fetched){
@@ -2143,13 +2037,23 @@ window.ensureCfContestsForDashboard=ensureCfContestsForDashboard;
 async function fetchAllContests(){
   const el=document.getElementById('contest-fetch-status');
   if(el)el.innerHTML='<span class="spinner"></span> Fetching contests from all platforms...';
-  const results=await Promise.allSettled([fetchCFContests(),fetchCCContests(),fetchLCContests(),fetchATContests()]);
-  const names=['Codeforces','CodeChef','LeetCode','AtCoder'];
-  const all=[];const statusParts=[];
-  results.forEach((r,i)=>{if(r.status==='fulfilled'){all.push(...r.value);statusParts.push(names[i]+': '+r.value.length);}else statusParts.push(names[i]+': failed');});
-  mergeContests(all);
-  processContestLifecycle();
-  if(el){el.innerHTML=statusParts.join(' · ')+' — '+all.length+' upcoming';el.className='contest-fetch-status ok';}
+  try{
+    const{contests,platforms}=await api.upcomingContests();
+    const statusParts=[];
+    let total=0;
+    for(const[name,info]of Object.entries(platforms||{})){
+      if(info.ok){
+        // Only replace a platform's contests when its fetch succeeded, so one outage never wipes the list.
+        mergePlatformContests(name,(contests||[]).filter(c=>c.platform===name));
+        total+=info.count;
+        statusParts.push(name+': '+info.count);
+      }else statusParts.push(name+': unavailable');
+    }
+    processContestLifecycle();
+    if(el){el.innerHTML=statusParts.join(' · ')+' — '+total+' upcoming';el.className='contest-fetch-status ok';}
+  }catch(e){
+    if(el){el.innerHTML='Could not fetch contests: '+esc(e.message||'error');el.className='contest-fetch-status err';}
+  }
   renderContests();updateBadges();
 }
 

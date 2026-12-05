@@ -142,6 +142,19 @@ window.logoutUser = async function () {
   window.showLogin();
 };
 
+let handlingUnauthorized = false;
+window.addEventListener('cpvault:unauthorized', async () => {
+  if (handlingUnauthorized || !getToken()) return;
+  handlingUnauthorized = true;
+  setToken('');
+  setStoredUser(null);
+  document.getElementById('app-root')?.classList.add('hidden');
+  document.getElementById('auth-screen')?.classList.remove('hidden');
+  window.showLogin();
+  showAuthError('Your session has expired. Please sign in again.');
+  handlingUnauthorized = false;
+});
+
 window.importLegacyLocalStorage = async function () {
   if (!getToken()) {
     showAuthError('Sign in or register first, then import.');
@@ -212,7 +225,7 @@ async function checkBackendStatus() {
     throw new Error('not ok');
   } catch {
     el.innerHTML =
-      '<span style="color:var(--red)">●</span> Server not running. Open Terminal and run:<br><code style="font-size:10px;display:block;margin-top:6px;color:var(--amber)">cd backend && npm run dev</code><span style="display:block;margin-top:4px">Also need PostgreSQL — see SETUP_MAC.md</span>';
+      '<span style="color:var(--red)">●</span> Server not running. Open Terminal and run:<br><code style="font-size:10px;display:block;margin-top:6px;color:var(--amber)">cd backend && npm run dev</code><span style="display:block;margin-top:4px">Also need PostgreSQL — see README.md</span>';
     el.style.borderColor = 'rgba(240,84,112,0.3)';
     return false;
   }
@@ -246,6 +259,21 @@ async function tryAutoLogin() {
     window.showLogin();
   }
 }
+
+// Pressing Enter in an auth form submits it.
+const AUTH_SUBMIT = {
+  'auth-form-login': () => window.submitLogin(),
+  'auth-form-register': () => window.submitRegister(),
+  'auth-form-forgot': () => window.submitForgotPassword(),
+  'auth-form-reset': () => window.submitResetPassword(),
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  const form = e.target.closest(Object.keys(AUTH_SUBMIT).map((id) => `#${id}`).join(','));
+  if (!form) return;
+  e.preventDefault();
+  AUTH_SUBMIT[form.id]();
+});
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', tryAutoLogin);

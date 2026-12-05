@@ -15,6 +15,9 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, async (req, res) => {
   const p = req.body;
+  if (!p.name?.trim() || !p.platform?.trim()) {
+    return res.status(400).json({ error: 'name and platform are required' });
+  }
   const clientId = String(p.id || Date.now() + Math.random());
   const { rows } = await pool.query(
     `INSERT INTO problems (

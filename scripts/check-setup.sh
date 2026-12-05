@@ -54,7 +54,7 @@ elif command -v docker >/dev/null; then
 else
   echo -e "${RED}✗${NC} No PostgreSQL or Docker found"
   echo "    Install Postgres: brew install postgresql@16"
-  echo "    See SETUP_MAC.md"
+  echo "    Or: docker compose up -d postgres (see README.md)"
 fi
 
 echo ""

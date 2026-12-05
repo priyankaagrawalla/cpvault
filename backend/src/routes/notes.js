@@ -15,6 +15,7 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, async (req, res) => {
   const n = req.body;
+  if (!n.title?.trim()) return res.status(400).json({ error: 'title is required' });
   const clientId = String(n.id || Date.now() + Math.random());
   const now = new Date();
   const { rows } = await pool.query(

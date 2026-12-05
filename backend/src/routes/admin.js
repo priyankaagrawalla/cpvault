@@ -69,4 +69,21 @@ router.get('/users/:id', async (req, res) => {
   });
 });
 
+/** Promote or demote a user. Admins cannot change their own role (avoids locking everyone out). */
+router.patch('/users/:id/role', async (req, res) => {
+  const { role } = req.body;
+  if (!['user', 'admin'].includes(role)) {
+    return res.status(400).json({ error: "role must be 'user' or 'admin'" });
+  }
+  if (req.params.id === req.user.id) {
+    return res.status(400).json({ error: 'You cannot change your own role' });
+  }
+  const { rows } = await pool.query(
+    `UPDATE users SET role = $2, updated_at = NOW() WHERE id = $1 RETURNING id, email, username, role`,
+    [req.params.id, role]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+  res.json(rows[0]);
+});
+
 export default router;
