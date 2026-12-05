@@ -1,5 +1,5 @@
 /**
- * Outgoing email.
+ * Outgoing email (contest digests).
  *
  * Providers, in order of preference:
  *   1. Brevo HTTP API   (BREVO_API_KEY): free 300 emails/day, only a verified sender address needed
@@ -92,6 +92,18 @@ export async function sendEmail(message) {
   return true;
 }
 
+/** Base URL of the app for links in emails. Never taken from request headers. */
+export function frontendBaseUrl() {
+  const explicit = process.env.FRONTEND_URL;
+  const cors = (process.env.CORS_ORIGIN || '').split(',')[0].trim();
+  return (
+    explicit ||
+    (cors.startsWith('http') ? cors : '') ||
+    process.env.RENDER_EXTERNAL_URL || // set automatically by Render
+    'http://localhost:5173'
+  ).replace(/\/$/, '');
+}
+
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -103,19 +115,6 @@ function layout(title, bodyHtml) {
 <tr><td style="padding-top:20px;font-size:18px;font-weight:600;color:#0d0f14">${escapeHtml(title)}</td></tr>
 <tr><td style="padding-top:12px;font-size:14px;line-height:1.6;color:#3b4252">${bodyHtml}</td></tr>
 </table></td></tr></table></body></html>`;
-}
-
-export async function sendPasswordResetEmail(to, resetUrl) {
-  if (!to || !resetUrl) return false;
-  const text = `You asked to reset your ${APP_NAME} password.\n\nOpen this link to choose a new password (valid for 1 hour):\n${resetUrl}\n\nIf you didn't ask for this, you can ignore this email.`;
-  const html = layout(
-    'Reset your password',
-    `<p>You asked to reset your ${APP_NAME} password. This link is valid for 1 hour.</p>
-<p style="padding:12px 0"><a href="${escapeHtml(resetUrl)}" style="background:#5b8dee;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:600;display:inline-block">Reset password</a></p>
-<p style="font-size:12px;color:#6b7280">Or paste this link into your browser:<br>${escapeHtml(resetUrl)}</p>
-<p style="font-size:12px;color:#6b7280">If you didn't ask for this, you can ignore this email.</p>`
-  );
-  return sendEmail({ to, subject: `${APP_NAME}: reset your password`, text, html });
 }
 
 /** Digest of contests starting in the next `days` days. */
