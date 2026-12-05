@@ -47,8 +47,8 @@ export async function resetPasswordWithToken(token, newPassword) {
   if (!token?.trim() || !newPassword) {
     throw new Error('Token and new password are required');
   }
-  if (newPassword.length < 8) {
-    throw new Error('Password must be at least 8 characters');
+  if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 72) {
+    throw new Error('Password must be 8-72 characters');
   }
 
   const tokenHash = hashToken(token.trim());

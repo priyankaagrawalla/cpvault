@@ -14,8 +14,14 @@ router.post('/register', async (req, res) => {
     if (!email?.trim() || !username?.trim() || !password) {
       return res.status(400).json({ error: 'Email, username, and password are required' });
     }
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 255) {
+      return res.status(400).json({ error: 'Enter a valid email address' });
+    }
+    if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username.trim())) {
+      return res.status(400).json({ error: 'Username must be 3-30 characters: letters, numbers, _ . -' });
+    }
+    if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
+      return res.status(400).json({ error: 'Password must be 8-72 characters' });
     }
 
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);

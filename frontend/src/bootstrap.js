@@ -1,4 +1,10 @@
+import '@tabler/icons-webfont/dist/tabler-icons.min.css';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 import { api, setToken, setStoredUser, getToken, getStoredUser } from './api.js';
+
+window.marked = marked;
+window.DOMPurify = DOMPurify;
 
 window.api = api;
 window.setAuthToken = setToken;
@@ -91,7 +97,11 @@ window.submitForgotPassword = async function () {
     showAuthError(data.message || 'Check your email for a reset link.');
     if (data.resetUrl && hint) {
       hint.classList.remove('hidden');
-      hint.innerHTML = `Dev mode (no SMTP): <a href="${data.resetUrl}">Open reset link</a>`;
+      hint.textContent = 'Dev mode (no SMTP): ';
+      const a = document.createElement('a');
+      a.href = data.resetUrl;
+      a.textContent = 'Open reset link';
+      hint.appendChild(a);
     } else if (data.devToken && hint) {
       hint.classList.remove('hidden');
       hint.textContent = `Dev token: ${data.devToken}`;

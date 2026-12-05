@@ -1,8 +1,15 @@
 # CP Vault
 
+[![CI](https://github.com/priyankaagrawalla/cpvault/actions/workflows/ci.yml/badge.svg)](https://github.com/priyankaagrawalla/cpvault/actions/workflows/ci.yml)
+![Node](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-000000?logo=express)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+
 A full-stack platform for tracking competitive programming progress across **Codeforces, LeetCode and AtCoder**: problem management, spaced-repetition revision, notes, contest tracking and upsolve queues, with per-user accounts.
 
 **Stack:** JavaScript · Node.js · Express 5 · PostgreSQL · JWT · bcrypt · Vite
+
+**Contents:** [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start-local) · [Deployment](#deployment) · [API](#api) · [Security](#security) · [Known limitations](#known-limitations)
 
 ---
 
@@ -27,8 +34,8 @@ A full-stack platform for tracking competitive programming progress across **Cod
 - Dashboard with goals, activity heatmap, period comparison and practice recommendations.
 
 **Accounts and admin**
-- Register / login with **JWT**, passwords hashed with **bcrypt** (12 rounds). Rate-limited auth endpoints.
-- Password reset by email (token hashed at rest, expires after 1 hour).
+- Register / login with **JWT**, passwords hashed with **bcrypt**. See [Security](#security).
+- Password reset by email.
 - Expired sessions return the user to the sign-in screen automatically.
 - **Role-based admin**: admins can list users, view per-user stats and promote or demote users.
 - Import of the legacy single-file `localStorage` version (`cpvault_v4`).
@@ -50,7 +57,7 @@ backend/   Express 5 REST API
   src/services/       userData (bulk state save/load), contestAnalytics,
                       externalPlatforms (CF / AtCoder / CodeChef / LeetCode),
                       passwordReset, email
-  src/db/             schema.sql + idempotent migrations
+  src/db/             schema.sql + idempotent migrations (applied on every start)
   test/               end-to-end API tests (node:test)
 ```
 
@@ -184,6 +191,18 @@ All routes are under `/api`. Every route except auth and health needs `Authoriza
 ### Database
 
 Main tables: `users`, `profiles`, `platform_handles`, `user_settings`, `problems`, `notes`, `revision_sessions`, `revision_items`, `revision_history`, `user_contests`, `contest_history`, `contest_performances`, `upsolve_problems`, `password_reset_tokens`. Every user-owned table references `users(id) ON DELETE CASCADE`. See [`backend/src/db/schema.sql`](backend/src/db/schema.sql) and [`backend/src/db/migrations/`](backend/src/db/migrations/).
+
+---
+
+## Security
+
+- Passwords are hashed with **bcrypt** (12 rounds). Signup checks email format, username format and password length (8–72 characters; bcrypt ignores anything past 72 bytes).
+- **JWT** bearer tokens with a configurable lifetime. The server will not start in production without `JWT_SECRET`.
+- Login, register and password-reset endpoints are **rate-limited** per IP.
+- Password-reset tokens are random 256-bit values. Only their SHA-256 hash is stored, and they expire after 1 hour. The forgot-password response is the same whether or not the email exists.
+- All queries are **parameterized**. Every user-owned row is scoped by `user_id`.
+- **XSS protection:** markdown notes are rendered with `marked` and sanitized with **DOMPurify**. User text is HTML-escaped. Links only allow `http(s)` URLs and open with `rel="noopener"`.
+- Front-end libraries (marked, DOMPurify, Tabler icons) are bundled from npm with locked versions, not loaded from `@latest` CDN URLs. `npm audit` reports no known vulnerabilities.
 
 ---
 

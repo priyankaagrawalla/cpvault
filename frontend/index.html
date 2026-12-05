@@ -4,9 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CP Vault — Competitive Programming Tracker</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -1166,8 +1164,8 @@ function showImportPreview(rawProblems,source){
           <thead><tr><th><input type="checkbox" id="import-all" onchange="toggleAllImport(this)" checked></th><th>Problem</th><th>Rating</th><th>Topics</th><th>Wrong</th></tr></thead>
           <tbody>${show.map((p,i)=>`<tr>
             <td><input type="checkbox" class="import-cb" data-i="${i}" checked></td>
-            <td style="max-width:200px"><div style="font-weight:600;color:var(--text);font-size:12px">${esc(p.name)}</div>${p.url?`<a href="${p.url}" target="_blank" style="font-size:10px;color:var(--accent)">open ↗</a>`:''}</td>
-            <td><span class="tag ${ratingTag(p.rating)}" style="font-size:10px">${p.rating||'—'}</span></td>
+            <td style="max-width:200px"><div style="font-weight:600;color:var(--text);font-size:12px">${esc(p.name)}</div>${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:var(--accent)">open ↗</a>`:''}</td>
+            <td><span class="tag ${ratingTag(p.rating)}" style="font-size:10px">${esc(String(p.rating||'—'))}</span></td>
             <td style="font-size:11px;color:var(--text3)">${(p.tags||[]).slice(0,3).join(', ')||'—'}</td>
             <td style="font-family:'Space Mono',monospace;font-size:11px;color:${p.attempts>0?'var(--red)':'var(--text3)'}">${p.attempts}</td>
           </tr>`).join('')}</tbody>
@@ -1286,7 +1284,7 @@ function renderTagChipPicker(selectedTags){
   const selected=new Set((selectedTags||[]).map(t=>t.toLowerCase()));
   el.innerHTML=STANDARD_TAGS.map(t=>{
     const on=selected.has(t.toLowerCase());
-    return`<button type="button" class="tag-chip-opt${on?' selected':''}" onclick="toggleTagChip(${JSON.stringify(t).replace(/"/g,'&quot;')})">${t}</button>`;
+    return`<button type="button" class="tag-chip-opt${on?' selected':''}" onclick="toggleTagChip(${JSON.stringify(t).replace(/"/g,'&quot;')})">${esc(t)}</button>`;
   }).join('');
 }
 function toggleTagChip(tag){
@@ -1306,7 +1304,9 @@ function openTagDetail(tag){
 function navToTag(tag){openTagDetail(tag);}
 function formatTags(t){return(t||[]).join(', ');}
 function esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function escAttr(s){return esc(s).replace(/"/g,'&quot;');}
+function escAttr(s){return esc(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+/** Only allow http(s) links in href, escaped for attribute context (blocks javascript: URLs). */
+function safeUrl(u){u=String(u||'').trim();return /^https?:\/\//i.test(u)?escAttr(u):'#';}
 /** data-nav-tag — use with document click delegation (reliable in innerHTML) */
 function dataNavTag(tag){return `data-nav-tag="${escAttr(encodeURIComponent(tag))}" role="button" tabindex="0"`;}
 function renderTagLinks(tags){
@@ -1573,7 +1573,7 @@ function renderDashboard(){
     <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
       <div style="flex:1;min-width:0">
         <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</div>
-        <div style="font-size:11px;color:var(--text3);margin-top:1px">${p.platform} · ${(p.tags||[]).slice(0,2).join(', ')||'no topics'}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:1px">${esc(p.platform)} · ${(p.tags||[]).slice(0,2).join(', ')||'no topics'}</div>
       </div>
       <span class="tag ${p.classification==='resolve'?'tag-amber':p.classification==='confident'?'tag-teal':'tag-gray'}" style="margin-left:8px;flex-shrink:0">${p.classification||'unclassified'}</span>
     </div>`).join(''):'<div style="color:var(--text3);font-size:13px">Sync your handle or add problems manually.</div>';
@@ -1611,7 +1611,7 @@ function renderProblems(){
   const tagF=document.getElementById('prob-filter-tag').value;
   const allTags=getAllTags();
   const ts=document.getElementById('prob-filter-tag');const cur=ts.value;
-  ts.innerHTML='<option value="">All tags</option>'+allTags.map(t=>`<option${t===cur?' selected':''}>${t}</option>`).join('')+`<option${cur===UNCATEGORIZED_TAG?' selected':''}>${UNCATEGORIZED_TAG}</option>`;
+  ts.innerHTML='<option value="">All tags</option>'+allTags.map(t=>`<option${t===cur?' selected':''}>${esc(t)}</option>`).join('')+`<option${cur===UNCATEGORIZED_TAG?' selected':''}>${UNCATEGORIZED_TAG}</option>`;
   let filtered=state.problems.filter(p=>{
     if(search&&!p.name.toLowerCase().includes(search)&&!formatTags(p.tags).toLowerCase().includes(search))return false;
     if(platF&&p.platform!==platF)return false;
@@ -1623,9 +1623,9 @@ function renderProblems(){
   if(!state.selectedProblemIds)state.selectedProblemIds=new Set();
   tbody.innerHTML=filtered.map(p=>`<tr>
     <td style="width:28px"><input type="checkbox" class="prob-bulk-cb" data-bulk-id="${escAttr(String(p.id))}" ${state.selectedProblemIds.has(String(p.id))?'checked':''}></td>
-    <td style="max-width:200px"><div style="font-weight:600;color:var(--text);font-size:13px">${esc(p.name)}</div>${p.imported?'<span style="font-size:9px;color:var(--text3)">synced</span>':''}${p.url?`<a href="${p.url}" target="_blank" style="font-size:10px;color:var(--accent)"> open↗</a>`:''}</td>
+    <td style="max-width:200px"><div style="font-weight:600;color:var(--text);font-size:13px">${esc(p.name)}</div>${p.imported?'<span style="font-size:9px;color:var(--text3)">synced</span>':''}${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:var(--accent)"> open↗</a>`:''}</td>
     <td><span class="plat plat-${platCode(p.platform)}"></span>${p.platform}</td>
-    <td><span class="tag ${ratingTag(p.rating)}">${p.rating||'—'}</span></td>
+    <td><span class="tag ${ratingTag(p.rating)}">${esc(String(p.rating||'—'))}</span></td>
     <td>${renderTagLinks((p.tags||[]).slice(0,3))}${(p.tags||[]).length>3?`<span style="font-size:10px;color:var(--text3)"> +${(p.tags||[]).length-3}</span>`:''}${(p.tags||[]).includes(UNCATEGORIZED_TAG)?'<span class="tag-untagged-warn">needs tag</span>':''}</td>
     <td style="font-family:'Space Mono',monospace;color:${(p.attempts||0)>2?'var(--red)':'var(--text2)'}">${p.attempts||0}</td>
     <td><span class="tag ${classificationTag(p.classification)}">${p.classification||'—'}</span></td>
@@ -1650,7 +1650,7 @@ function viewProblem(id){
       ${renderTagLinks(p.tags)}
       <span class="tag ${classificationTag(p.classification)}">${classificationLabel(p.classification)}</span>
     </div>
-    ${p.url?`<div style="margin-bottom:12px"><a href="${p.url}" target="_blank" style="color:var(--accent);font-size:13px"><i class="ti ti-external-link"></i> Open Problem</a></div>`:''}
+    ${p.url?`<div style="margin-bottom:12px"><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-size:13px"><i class="ti ti-external-link"></i> Open Problem</a></div>`:''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:9px;margin-bottom:14px">
       <div class="card card-sm card-red"><div style="font-size:9px;letter-spacing:1px;color:var(--text3);font-weight:700;margin-bottom:5px">WRONG ATTEMPTS</div><div style="font-size:24px;font-weight:700;font-family:'Space Mono',monospace;color:var(--red)">${p.attempts||0}</div></div>
       <div class="card card-sm card-accent"><div style="font-size:9px;letter-spacing:1px;color:var(--text3);font-weight:700;margin-bottom:5px">ADDED</div><div style="font-size:12px;font-weight:700;font-family:'Space Mono',monospace;color:var(--accent)">${new Date(p.date).toLocaleDateString()}</div></div>
@@ -1691,14 +1691,14 @@ function renderClassificationCard(p,isResolve){
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap">
           <span style="font-size:14px;font-weight:700">${esc(p.name)}</span>
-          <span class="tag ${ratingTag(p.rating)}" style="font-size:10px">${p.rating||'—'}</span>
+          <span class="tag ${ratingTag(p.rating)}" style="font-size:10px">${esc(String(p.rating||'—'))}</span>
         </div>
-        <div style="font-size:12px;color:var(--text3);margin-bottom:7px"><span class="plat plat-${platCode(p.platform)}"></span>${p.platform} · ${(p.tags||[]).slice(0,3).join(', ')||'no topics'}</div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:7px"><span class="plat plat-${platCode(p.platform)}"></span>${esc(p.platform)} · ${(p.tags||[]).slice(0,3).join(', ')||'no topics'}</div>
         ${isResolve&&p.errors?`<div style="margin-bottom:6px"><div style="font-size:9px;letter-spacing:1px;color:var(--text3);font-weight:700;margin-bottom:3px">PAST ERRORS</div><div class="note-md-preview" style="border-left:3px solid var(--red)">${renderMarkdown(p.errors)}</div></div>`:''}
         ${p.concept?`<div><div style="font-size:9px;letter-spacing:1px;color:var(--text3);font-weight:700;margin-bottom:3px">KEY CONCEPT</div><div class="note-md-preview" style="border-left:3px solid ${isResolve?'var(--accent)':'var(--teal)'}">${renderMarkdown(p.concept)}</div></div>`:''}
       </div>
       <div style="display:flex;flex-direction:column;gap:5px;min-width:150px">
-        ${p.url?`<a href="${p.url}" target="_blank" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open</a>`:''}
+        ${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open</a>`:''}
         ${isResolve?`<button class="btn btn-green btn-sm" onclick="setClassification(${p.id},'confident')"><i class="ti ti-target"></i> Re-solved → Confident</button>`:`<button class="btn btn-amber btn-sm" onclick="setClassification(${p.id},'resolve')"><i class="ti ti-refresh"></i> Move to Re-Solve</button>`}
         <button class="btn btn-ghost btn-sm" onclick="viewProblem(${p.id})"><i class="ti ti-eye"></i> Details</button>
       </div>
@@ -1766,11 +1766,11 @@ function renderRevision(){
             <span class="tag ${ratingTag(r.rating)}" style="font-size:10px">${r.rating||'—'}</span>
             <span class="tag tag-purple" style="font-size:10px">revision</span>
           </div>
-          <div style="font-size:12px;color:var(--text3);margin-bottom:6px"><span class="plat plat-${platCode(r.platform)}"></span>${r.platform} · ${(r.tags||[]).slice(0,3).join(', ')||'no topics'}</div>
+          <div style="font-size:12px;color:var(--text3);margin-bottom:6px"><span class="plat plat-${platCode(r.platform)}"></span>${esc(r.platform)} · ${(r.tags||[]).slice(0,3).join(', ')||'no topics'}</div>
           ${r.concept?`<div style="margin-bottom:6px"><div style="font-size:9px;letter-spacing:1px;color:var(--text3);font-weight:700;margin-bottom:3px">KEY CONCEPT</div><div class="note-md-preview" style="border-left:3px solid var(--purple)">${renderMarkdown(r.concept)}</div></div>`:''}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;min-width:130px">
-          ${r.url?`<a href="${r.url}" target="_blank" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open</a>`:''}
+          ${r.url?`<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open</a>`:''}
           <button class="btn btn-primary btn-sm" style="background:var(--purple);border-color:var(--purple)" onclick="markRevisionDone('${r.id}',true)"><i class="ti ti-check"></i> Nailed it</button>
           <button class="btn btn-amber btn-sm" onclick="markRevisionDone('${r.id}',false)"><i class="ti ti-refresh"></i> Struggled</button>
         </div>
@@ -1949,7 +1949,7 @@ function renderTagDetail(tag){
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
           <div style="flex:1;min-width:0">
             <div style="font-size:14px;font-weight:700;margin-bottom:3px">${esc(p.name)}</div>
-            <div style="font-size:11px;color:var(--text3);margin-bottom:5px"><span class="plat plat-${platCode(p.platform)}"></span>${p.platform} · ${p.rating||'—'}</div>
+            <div style="font-size:11px;color:var(--text3);margin-bottom:5px"><span class="plat plat-${platCode(p.platform)}"></span>${esc(p.platform)} · ${esc(String(p.rating||'—'))}</div>
             <div>${renderTagLinks(p.tags)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
@@ -2390,12 +2390,12 @@ function renderContests(){
           <span class="plat plat-${platCode(c.platform)}"></span>
           <span style="font-size:14px;font-weight:700">${esc(c.name)}</span>
         </div>
-        <div style="font-size:11px;color:var(--text3);font-family:'Space Mono',monospace">${c.platform} · ${c.duration}min · ${new Date(c.date).toLocaleString()}</div>
+        <div style="font-size:11px;color:var(--text3);font-family:'Space Mono',monospace">${esc(c.platform)} · ${c.duration}min · ${new Date(c.date).toLocaleString()}</div>
         ${remTags?`<div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">${remTags}</div>`:''}
       </div>
       <div class="contest-actions">
         <div class="countdown">${formatCountdown(diff)}</div>
-        ${c.url?`<a href="${c.url}" target="_blank" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i></a>`:''}
+        ${c.url?`<a href="${safeUrl(c.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i></a>`:''}
         <button type="button" class="btn btn-primary btn-sm" data-remind-contest="${escAttr(encodeURIComponent(String(c.id)))}"><i class="ti ti-bell"></i> Remind</button>
         <button type="button" class="btn btn-ghost btn-sm" data-log-perf-contest="${escAttr(encodeURIComponent(String(c.id)))}" title="Log result after contest"><i class="ti ti-chart-line"></i></button>
       </div>
@@ -2506,9 +2506,9 @@ function renderUpsolve(){
   const unsolved=probs.filter(p=>p.status==='unsolved');const solved=probs.filter(p=>p.status==='solved');
   el.innerHTML=`${unsolved.length?`<div class="upsolve-banner"><i class="ti ti-alert-triangle"></i> ${unsolved.length} problem${unsolved.length>1?'s':''} waiting to be upsolved!</div>`:''}
     ${unsolved.map(p=>`<div class="card" style="margin-bottom:10px${p.isContestPlaceholder?';border-color:rgba(240,180,41,0.25)':''}"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-      <div><div style="font-size:14px;font-weight:700;margin-bottom:4px">${esc(p.name)}${p.isContestPlaceholder?'<span class="tag tag-amber" style="font-size:10px;margin-left:6px">contest ended</span>':''}</div><div style="font-size:12px;color:var(--text3);margin-bottom:7px">${esc(p.contest||'')} · ${p.platform}</div><div>${(p.tags||[]).map(t=>`<span class="tag tag-purple" style="margin-right:3px;font-size:10px">${t}</span>`).join('')}</div></div>
+      <div><div style="font-size:14px;font-weight:700;margin-bottom:4px">${esc(p.name)}${p.isContestPlaceholder?'<span class="tag tag-amber" style="font-size:10px;margin-left:6px">contest ended</span>':''}</div><div style="font-size:12px;color:var(--text3);margin-bottom:7px">${esc(p.contest||'')} · ${esc(p.platform)}</div><div>${(p.tags||[]).map(t=>`<span class="tag tag-purple" style="margin-right:3px;font-size:10px">${esc(t)}</span>`).join('')}</div></div>
       <div style="display:flex;flex-direction:column;gap:5px;min-width:135px">
-        ${p.url?`<a href="${p.url}" target="_blank" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open Contest</a>`:''}
+        ${p.url?`<a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm"><i class="ti ti-external-link"></i> Open Contest</a>`:''}
         ${p.isContestPlaceholder?`<button class="btn btn-amber btn-sm" onclick="openAddUpsolveFromContest('${String(p.contestId||'').replace(/'/g,"\\'")}')"><i class="ti ti-plus"></i> Add Problem</button>`:''}
         <button class="btn btn-green btn-sm" onclick="solveUpsolve(${p.id})"><i class="ti ti-check"></i> Done Upsolving</button>
         <button class="btn btn-ghost btn-sm" onclick="promoteUpsolve(${p.id})"><i class="ti ti-plus"></i> Add to Problems</button>
@@ -2597,7 +2597,7 @@ function renderTopicAnalysis(){
         <div style="display:flex;flex-wrap:wrap;gap:6px">
           ${sorted.map(([t,s])=>{
             const col=s.acc>1.5?'tag-red':s.acc>0.5?'tag-amber':'tag-green';
-            return`<span class="tag ${col}" style="font-size:11px;cursor:pointer" ${dataNavTag(t)} title="${s.confident} confident · ${s.resolve} re-solve · ${Math.round(s.acc*10)/10} avg wrong">${t} (${s.total})</span>`;
+            return`<span class="tag ${col}" style="font-size:11px;cursor:pointer" ${dataNavTag(t)} title="${s.confident} confident · ${s.resolve} re-solve · ${Math.round(s.acc*10)/10} avg wrong">${esc(t)} (${s.total})</span>`;
           }).join('')}
         </div>
       </div>
@@ -2712,7 +2712,7 @@ function renderWeakAnalysis(){
         <div class="section-head" style="color:var(--red)">Weakest Tags</div>
         ${weak.slice(0,5).map(([t,s])=>`
           <div class="weak-card" style="margin-bottom:8px;cursor:pointer" ${dataNavTag(t)}>
-            <div class="weak-card-top"><span class="weak-card-name">${t}</span><span class="weak-card-score">${Math.round(s.acc*10)/10} avg wrong</span></div>
+            <div class="weak-card-top"><span class="weak-card-name">${esc(t)}</span><span class="weak-card-score">${Math.round(s.acc*10)/10} avg wrong</span></div>
             <div style="font-size:11px;color:var(--text3)">${s.total} problems · ${s.resolve} re-solve · ${s.confident} confident</div>
             <div class="weak-mini-bar"><div class="weak-mini-fill" style="width:${Math.min(100,Math.round((s.acc/maxAcc)*100))}%"></div></div>
           </div>`).join('')}
@@ -2721,7 +2721,7 @@ function renderWeakAnalysis(){
         <div class="section-head" style="color:var(--green)">Strongest Tags</div>
         ${Object.entries(ts).filter(([t,s])=>t!==UNCATEGORIZED_TAG&&s.acc<=0.3&&s.total>=2).sort((a,b)=>b[1].total-a[1].total).slice(0,6).map(([t,s])=>`
           <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer" ${dataNavTag(t)}>
-            <span style="font-size:13px;font-weight:600">${t}</span>
+            <span style="font-size:13px;font-weight:600">${esc(t)}</span>
             <span style="font-family:'Space Mono',monospace;font-size:11px;color:var(--green)">${s.confident}/${s.total} confident</span>
           </div>`).join('')||'<div style="color:var(--text3);font-size:13px">Solve more tagged problems to identify strong areas.</div>'}
       </div>
@@ -2732,7 +2732,7 @@ function renderWeakAnalysis(){
         const tot=s.total||1;
         const cp=Math.round(s.confident/tot*100);const rp=Math.round(s.resolve/tot*100);
         return`<div style="margin-bottom:12px;cursor:pointer" ${dataNavTag(tag)}>
-          <div style="display:flex;justify-content:space-between;margin-bottom:5px"><span style="font-size:13px;font-weight:600">${tag}</span><span style="font-size:11px;color:var(--text3);font-family:'Space Mono',monospace">${s.total} total · ${Math.round(s.acc*10)/10} avg wrong</span></div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px"><span style="font-size:13px;font-weight:600">${esc(tag)}</span><span style="font-size:11px;color:var(--text3);font-family:'Space Mono',monospace">${s.total} total · ${Math.round(s.acc*10)/10} avg wrong</span></div>
           <div style="height:14px;border-radius:4px;overflow:hidden;display:flex;gap:1px">
             ${cp?`<div style="width:${cp}%;background:var(--teal);height:100%" title="Confident: ${s.confident}"></div>`:''}
             ${rp?`<div style="width:${rp}%;background:var(--amber);height:100%" title="Re-Solve: ${s.resolve}"></div>`:''}
@@ -2776,7 +2776,7 @@ function renderPatternAnalysis(){
       <div class="section-head">Toughest Problems</div>
       ${worst.map(p=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
         <div><div style="font-size:13px;font-weight:600">${esc(p.name)}</div><div style="font-size:11px;color:var(--text3)">${formatTags(p.tags)}</div></div>
-        <div style="display:flex;gap:7px;align-items:center"><span style="font-family:'Space Mono',monospace;font-size:12px;color:var(--red);font-weight:700">${p.attempts} wrong</span><span class="tag ${ratingTag(p.rating)}">${p.rating||'—'}</span></div>
+        <div style="display:flex;gap:7px;align-items:center"><span style="font-family:'Space Mono',monospace;font-size:12px;color:var(--red);font-weight:700">${p.attempts} wrong</span><span class="tag ${ratingTag(p.rating)}">${esc(String(p.rating||'—'))}</span></div>
       </div>`).join('')}
     </div>`:''}
     <div class="card">
@@ -2840,7 +2840,8 @@ function resetProblemMdTabs(){
 
 // ======= NOTES =======
 function renderMarkdown(md){
-  if(typeof marked!=='undefined')return marked.parse(md||'');
+  // Sanitized: notes can contain raw HTML, which must never run scripts.
+  if(window.marked&&window.DOMPurify)return window.DOMPurify.sanitize(window.marked.parse(md||''));
   return esc(md||'').replace(/\n/g,'<br>');
 }
 

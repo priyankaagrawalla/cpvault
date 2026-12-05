@@ -83,6 +83,17 @@ test('register, login, me', { skip }, async () => {
   assert.equal(r.body.user.role, 'user');
 });
 
+test('registration input is validated', { skip }, async () => {
+  for (const body of [
+    { ...user, email: 'not-an-email' },
+    { ...user, username: 'a b' },
+    { ...user, password: 'short' },
+    { ...user, password: 'x'.repeat(73) },
+  ]) {
+    assert.equal((await call('POST', '/auth/register', { body })).status, 400, JSON.stringify(body).slice(0, 60));
+  }
+});
+
 test('auth is required and bad tokens are rejected', { skip }, async () => {
   assert.equal((await call('GET', '/data')).status, 401);
   assert.equal((await call('GET', '/data', { token: 'garbage' })).status, 401);
